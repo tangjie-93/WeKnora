@@ -13,11 +13,13 @@ dependencies = [
     "bcrypt>=4.2,<6",
     "PyJWT>=2.10,<3",
     "email-validator>=2.2,<3",
+    "cryptography>=44,<47",
+    "httpx==0.28.1",
+    "httpcore==1.0.9",
 ]
 
 [project.optional-dependencies]
 dev = [
-    "httpx>=0.28,<1.0",
     "pytest>=8.3,<9.0",
     "ruff>=0.9,<1.0",
 ]

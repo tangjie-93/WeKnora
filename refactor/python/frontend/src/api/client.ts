@@ -26,8 +26,8 @@ function httpMessage(status: number, code: number): string {
     if (status >= 500) return '服务暂时无法完成请求，请稍后重试。';
     return '请求未成功，请检查输入后重试。';
 }
-/** 发起有超时与取消清理的JSON请求；失败只抛安全错误。@param path 固定同源路径。@param options 请求配置。@param bearer 凭据快照。@returns 未可信JSON。 */
-async function sendJson(path: string, options: RequestOptions, bearer?: string): Promise<unknown> {
+/** 发起有超时与取消清理的JSON请求；保留原错误并可严格校验成功状态。@param path 固定同源路径。@param options 请求配置。@param bearer 凭据快照。@param expectedStatus 可选的固定成功状态，不匹配抛安全合同错误。@returns 未可信JSON。 */
+async function sendJson(path: string, options: RequestOptions, bearer?: string, expectedStatus?: number): Promise<unknown> {
     const controller = new AbortController();
     const abort = (): void => controller.abort();
     options.signal?.addEventListener('abort', abort, { once: true });
@@ -50,6 +50,9 @@ async function sendJson(path: string, options: RequestOptions, bearer?: string):
         if (!response.ok) {
             const code = isRecord(data) && isRecord(data.error) && typeof data.error.code === 'number' ? data.error.code : 0;
             throw new ApiError(httpMessage(response.status, code), response.status, code);
+        }
+        if (expectedStatus !== undefined && response.status !== expectedStatus) {
+            throw new ApiError('服务响应状态不符合约定，请核对后重试。', response.status, 0, 'contract');
         }
         return data;
     } catch (error) {
@@ -82,8 +85,8 @@ export async function refreshSingleFlight(snapshot: SessionSnapshot): Promise<vo
     try { await promise; }
     finally { if (refreshFlight === flight) refreshFlight = undefined; }
 }
-/** 执行同源请求；仅受保护GET在401时刷新并重试一次，epoch变化后拒绝晚到结果。@param path 固定API路径。@param options 请求配置。@returns 未可信JSON，需业务适配器解包。 */
-export async function requestJson(path: string, options: RequestOptions = {}): Promise<unknown> {
+/** 执行同源请求；仅受保护GET在401时刷新重试一次，epoch变化后拒绝晚到结果。@param path 固定API路径。@param options 请求配置。@param expectedStatus 可选成功状态，首次及GET重试均校验；旧调用不受影响，POST不重发。@returns 未可信JSON；失败保留原错误和取消清理语义，状态不匹配抛contract。 */
+export async function requestJson(path: string, options: RequestOptions = {}, expectedStatus?: number): Promise<unknown> {
     const initial = options.authenticated ? sessionAccess?.snapshot() : undefined;
     if (options.authenticated && !initial) throw new ApiError('请先登录。', 401, 1001);
     const signals = [options.signal, initial?.signal].filter((signal): signal is AbortSignal => !!signal);
@@ -93,13 +96,13 @@ export async function requestJson(path: string, options: RequestOptions = {}): P
     const config = { ...options, signal: controller.signal };
     try {
         let result: unknown;
-        try { result = await sendJson(path, config, initial?.accessToken || options.bearer); }
+        try { result = await sendJson(path, config, initial?.accessToken || options.bearer, expectedStatus); }
         catch (error) {
             if (!(error instanceof ApiError) || error.status !== 401 || !initial || (options.method && options.method !== 'GET')) throw error;
             await refreshSingleFlight(initial);
             const current = sessionAccess?.snapshot();
             if (!current || current.epoch !== initial.epoch) throw new ApiError('会话已变更。', 0, 0, 'cancelled');
-            try { result = await sendJson(path, config, current.accessToken); }
+            try { result = await sendJson(path, config, current.accessToken, expectedStatus); }
             catch (retryError) {
                 if (retryError instanceof ApiError && retryError.status === 401) sessionAccess?.expire(initial.epoch);
                 throw retryError;

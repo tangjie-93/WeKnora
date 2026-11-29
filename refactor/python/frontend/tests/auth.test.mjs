@@ -10,14 +10,14 @@ import { createPinia, setActivePinia } from 'pinia';
 import { QueryClient } from '@tanstack/vue-query';
 
 const directory = await mkdtemp(join(tmpdir(), 'weknora-auth-unit-'));
-const modules = ['api/client', 'api/auth', 'stores/session', 'hooks/useSession'];
+const modules = ['api/client', 'api/auth', 'api/model-write-state', 'stores/session', 'hooks/useSession'];
 for (const name of modules) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     let output = ts.transpileModule(source, { compilerOptions: {
         target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ES2022,
     } }).outputText;
     output = output.replace(/from ['"]([^'"]+)['"]/g, (all, specifier) => {
-        const local = { './client': 'api/client', '../api/client': 'api/client', '../api/auth': 'api/auth', '../stores/session': 'stores/session' }[specifier];
+        const local = { './client': 'api/client', '../api/client': 'api/client', '../api/auth': 'api/auth', '../api/model-write-state': 'api/model-write-state', '../stores/session': 'stores/session' }[specifier];
         return `from '${local ? pathToFileURL(join(directory, local.replace('/', '-') + '.mjs')).href : import.meta.resolve(specifier)}'`;
     });
     await writeFile(join(directory, name.replace('/', '-') + '.mjs'), output);

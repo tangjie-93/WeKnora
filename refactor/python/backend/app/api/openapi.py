@@ -13,6 +13,7 @@ from app.api.schemas.auth import (
     RegisterRequest,
 )
 from app.api.schemas.knowledge_bases import CreateKnowledgeBaseRequest
+from app.domain.knowledge_bases import KNOWLEDGE_BASE_CREATE_PATH
 
 AUTH = "/api/v1/auth"
 KNOWLEDGE = "/api/v1/knowledge-bases"
@@ -358,10 +359,10 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
         (f"{AUTH}/logout", "post", "账户与认证", "退出全部会话", ("撤销该用户全部会话令牌。接受访问或刷新令牌，"
          "允许已过期或撤销但可匹配记录的令牌用于重复退出；不解析 X-Tenant-ID，不要求 JSON 请求体。"),
          "LogoutSuccess", "200", None, True),
-        (KNOWLEDGE, "get", "知识库管理", "列出当前空间知识库", ("返回当前空间非临时、未删除的知识库，viewer 也可读取。"
+        (KNOWLEDGE, "get", "知识库管理", "获取知识库列表", ("返回当前空间非临时、未删除的知识库，viewer 也可读取。"
          "无分页；过滤前可见记录超过 100 即 503/1008。排序：当前用户置顶优先、置顶时间降序、创建时间降序、标识降序。"),
          "KnowledgeListSuccess", "200", None, True),
-        (KNOWLEDGE, "post", "知识库管理", "创建空文档知识库", ("仅 owner/admin/contributor 可创建；当前不支持模型、上传或检索。"
+        (KNOWLEDGE_BASE_CREATE_PATH, "post", "知识库管理", "创建知识库", ("仅 owner/admin/contributor 可创建；当前不支持模型、上传或检索。"
          "已有 100 个时返回 400/1000。名称可重复，无幂等承诺，响应丢失后不建议自动重试。"
          "提交后审计失败不改变成功结果。"), "KnowledgeCreateSuccess", "201", "CreateKnowledgeBaseRequest", True),
         ("/health", "get", "服务健康", "检查应用存活", ("仅检查 HTTP 应用存活，不检查数据库、模型、存储或依赖就绪。"
@@ -388,7 +389,7 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
         if request:
             operation["requestBody"] = {"required": True, "description": "application/json；严格字符串，禁止额外字段。",
                                         "content": {"application/json": {"schema": _ref(request)}}}
-        if path == f"{AUTH}/me" or path == KNOWLEDGE:
+        if path in (f"{AUTH}/me", KNOWLEDGE, KNOWLEDGE_BASE_CREATE_PATH):
             operation["parameters"] = [deepcopy(tenant)]
         if protected:
             operation["description"] += (" Bearer 头须恰好两段，方案名大小写不敏感，令牌最多 4096 个 UTF-8 字节。"
@@ -400,7 +401,7 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
         "mine 为非空创建者等于当前用户，others 为非空且不等于；all、空、省略和未知值均返回全部。"
         "历史空创建者仅在全部结果出现，creator_id 投影为空字符串。",
         "schema": {"type": "string", "default": "all"}, "example": "mine"})
-    operations[KNOWLEDGE, "post"]["requestBody"]["description"] += (
+    operations[KNOWLEDGE_BASE_CREATE_PATH, "post"]["requestBody"]["description"] += (
         " 不允许查询参数。媒体类型取分号前部分，去首尾空白后大小写不敏感地匹配 application/json；参数不参与匹配。"
         "最多 1 MiB，超限返回 400/1000（不是 413）。必须是 UTF-8 单个对象；拒绝重复键、非有限常量、"
         "孤立代理码点和尾随额外内容。体积限制先于令牌与空间头，随后查询、媒体类型、严格解析，最后才验证服务身份。"
@@ -414,7 +415,7 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
             "RefreshRequest": {"refreshToken": REFRESH_TOKEN},
         }[operation["requestBody"]["content"]["application/json"]["schema"]["$ref"].rsplit("/", 1)[-1]],
             "summary": "虚构请求；密码留空以避免提供秘密，实际提交须满足密码规则"}}
-    operations[KNOWLEDGE, "post"]["requestBody"]["content"]["application/json"]["example"] = {
+    operations[KNOWLEDGE_BASE_CREATE_PATH, "post"]["requestBody"]["content"]["application/json"]["example"] = {
         "name": "虚构示例知识库", "description": "仅文档示例", "type": "document",
         "embedding_model_id": "", "summary_model_id": ""}
     _add_error_metadata(operations)
@@ -434,7 +435,7 @@ def _add_error_metadata(operations: dict[tuple[str, str], dict[str, Any]]) -> No
             responses["500"] = _error_response("未预期异常经现有全局处理器处理。", {
                 "internal": (1007, "Internal authentication failure")})
             continue
-        knowledge = path == KNOWLEDGE
+        knowledge = path in (KNOWLEDGE, KNOWLEDGE_BASE_CREATE_PATH)
         suffix = path.rsplit("/", 1)[-1]
         bad = {}
         if knowledge:
@@ -535,7 +536,8 @@ def build_openapi(application: FastAPI) -> dict[str, Any]:
     components["schemas"].update(_build_response_schemas())
     components.setdefault("securitySchemes", {})["BearerAuth"] = {
         "type": "http", "scheme": "bearer", "bearerFormat": "JWT",
-        "description": "在 Authorize 只输入令牌，不手写 Bearer 前缀。me 和知识库仅接受有效访问令牌；"
+        "description": "在 Authorize 使用邮箱密码登录并自动授权；手动备选只输入令牌，不手写 Bearer 前缀。"
+        "授权仅存当前页面内存，撤销文档授权不会注销服务器会话。me 和知识库仅接受有效访问令牌；"
         "logout 接受访问或刷新令牌，包括可匹配记录的过期或撤销令牌。",
     }
     for (path, method), metadata in _build_operation_metadata().items():

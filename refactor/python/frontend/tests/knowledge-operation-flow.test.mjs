@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
-import { compileTemplate, parse } from 'vue/compiler-sfc';
+import { compileStyleAsync, compileTemplate, parse } from 'vue/compiler-sfc';
 import { createSSRApp } from 'vue';
 import { renderToString } from 'vue/server-renderer';
 
@@ -72,6 +72,44 @@ test('code references use native keyboard-accessible disclosure and a stateless 
     assert.match(descriptor.styles[0].content, /overflow-wrap: anywhere/);
     assert.doesNotMatch(html, /<button|<script|<header|aria-pressed|onclick|实时运行追踪器/);
 });
+test('compiled scoped styles cap the centered layout and explicitly order compact responsive lanes', async () => {
+    const compiledStyle = await compileStyleAsync({
+        source: descriptor.styles[0].content,
+        filename: componentUrl.pathname,
+        id: 'data-v-knowledge-flow-test',
+        scoped: true,
+        preprocessLang: 'less',
+    });
+    assert.deepEqual(compiledStyle.errors, []);
+    const css = compiledStyle.code;
+    const rules = selector => {
+        const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        return [...css.matchAll(new RegExp(`${escaped}\\[data-v-knowledge-flow-test\\]\\s*\\{([^}]+)\\}`, 'g'))]
+            .map(match => match[1]);
+    };
+    assert.match(rules('.knowledge-operation-flow')[0], /width: 100%;[\s\S]*max-width: 1200px;[\s\S]*margin-inline: auto;/);
+    const [desktop, mobile] = rules('.knowledge-operation-flow__step');
+    assert.match(desktop, /grid-template-columns: minmax\(0, 3fr\) minmax\(0, 2fr\)/);
+    assert.match(desktop, /grid-template-areas: "node branch" "connector \."/);
+    assert.match(desktop, /align-items: start/);
+    assert.match(desktop, /column-gap: 20px/);
+    assert.match(css, /@container \(max-width: 760px\)/);
+    assert.match(mobile, /grid-template-columns: minmax\(0, 1fr\)/);
+    assert.match(mobile, /grid-template-areas: "node" "branch" "connector"/);
+    assert.match(mobile, /gap: 6px/);
+    for (const area of ['node', 'branch', 'connector']) {
+        assert.match(rules(`.knowledge-operation-flow__${area}`)[0], new RegExp(`grid-area: ${area};`));
+    }
+    assert.match(rules('.knowledge-operation-flow__node')[0], /padding: 10px/);
+    assert.match(rules('.knowledge-operation-flow__connector')[0], /padding-top: 4px/);
+    assert.match(rules('.knowledge-operation-flow')[0], /font-size: 13px;[\s\S]*line-height: 1\.6;/);
+    for (const step of html.matchAll(/<li class="knowledge-operation-flow__step">([\s\S]*?)<\/li>/g)) {
+        assert.ok(step[1].indexOf('<article') < step[1].indexOf('<aside'));
+        const connector = step[1].indexOf('knowledge-operation-flow__connector');
+        if (connector !== -1) assert.ok(step[1].indexOf('</aside>') < connector);
+    }
+});
+
 test('all documented code files exist', async () => {
     // Resolve independently of test execution order.
     const paths = [...descriptor.template.content.matchAll(/<code>((?:src|app)\/[^<]+)<\/code>/g)].map(match => match[1]);

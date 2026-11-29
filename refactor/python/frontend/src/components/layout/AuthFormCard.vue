@@ -22,16 +22,6 @@ defineProps({
 
 <style scoped lang="less">
 .auth-form-layout {
-    & :deep(.auth-layout__main) {
-        background-color: #081d1b;
-        background-image:
-            linear-gradient(#a8f7de0e 1px, transparent 1px),
-            linear-gradient(90deg, #a8f7de0e 1px, transparent 1px),
-            radial-gradient(ellipse at 18% 24%, #216e58, transparent 55%),
-            radial-gradient(ellipse at 83% 78%, #23505d, transparent 53%);
-        background-size: 40px 40px, 40px 40px, 100% 100%, 100% 100%;
-    }
-
     & :deep(.el-scrollbar__view) {
         display: grid;
         min-height: 100%;
@@ -40,10 +30,10 @@ defineProps({
 
 .auth-form-card {
     width: min(100%, 440px);
-    border: 1px solid #d7e8e1;
+    border: 1px solid var(--wk-border, var(--el-border-color-light));
     border-radius: 20px;
-    background: linear-gradient(155deg, #f1fbf6, #fff 44%);
-    box-shadow: 0 24px 72px #031410a8, 0 0 0 6px #d7fff017;
+    background: var(--wk-surface-raised, var(--el-bg-color));
+    box-shadow: var(--wk-shadow-soft, var(--el-box-shadow-light));
     overflow-wrap: anywhere;
 
     & :deep(.el-card__body) { padding: clamp(22px, 5vw, 34px); }

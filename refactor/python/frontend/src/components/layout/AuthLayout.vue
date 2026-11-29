@@ -26,8 +26,8 @@ defineProps({ hideHeader: Boolean });
         align-items: center;
         justify-content: space-between;
         padding: 0 18px;
-        border-bottom: 1px solid var(--el-border-color-light);
-        background: var(--el-bg-color);
+        border-bottom: 1px solid var(--wk-border, var(--el-border-color-light));
+        background: var(--wk-surface-chrome, var(--el-bg-color));
 
         & a:not(.app-brand) {
             color: var(--el-color-primary);
@@ -39,7 +39,7 @@ defineProps({ hideHeader: Boolean });
         min-height: 0;
         padding: 0;
         overflow: hidden;
-        background: var(--el-fill-color-extra-light);
+        background: var(--wk-canvas-background, var(--el-fill-color-extra-light));
     }
 
     &__scrollbar {

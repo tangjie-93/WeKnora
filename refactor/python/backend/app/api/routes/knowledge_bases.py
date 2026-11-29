@@ -9,7 +9,13 @@ from starlette.concurrency import run_in_threadpool
 
 from app.api.routes import auth
 from app.api.schemas.knowledge_bases import CreateKnowledgeBaseRequest, strict_json
-from app.domain.knowledge_bases import GO_WHITESPACE, KNOWLEDGE_BASE_PATH, KnowledgeBaseFailure, invalid
+from app.domain.knowledge_bases import (
+    GO_WHITESPACE,
+    KNOWLEDGE_BASE_CREATE_PATH,
+    KNOWLEDGE_BASE_PATH,
+    KnowledgeBaseFailure,
+    invalid,
+)
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -27,7 +33,7 @@ async def handle_knowledge_failure(request, exc):
 
 
 async def handle_auth_failure(request, exc):
-    if request.url.path == KNOWLEDGE_BASE_PATH:
+    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH):
         if exc.code in (1007, 1008):
             exc = KnowledgeBaseFailure(exc.status, exc.code, "Knowledge base storage failure" if exc.code == 1007
                                        else "Knowledge base service unavailable")
@@ -36,19 +42,19 @@ async def handle_auth_failure(request, exc):
 
 
 async def handle_validation_failure(request, exc):
-    if request.url.path == KNOWLEDGE_BASE_PATH:
+    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH):
         return failure_response(invalid())
     return await auth.handle_validation_failure(request, exc)
 
 
 async def handle_http_failure(request, exc):
-    if request.url.path == KNOWLEDGE_BASE_PATH and exc.status_code == 400:
+    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH) and exc.status_code == 400:
         return failure_response(invalid())
     return await auth.handle_http_failure(request, exc)
 
 
 async def handle_internal_failure(request, exc):
-    if request.url.path == KNOWLEDGE_BASE_PATH:
+    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH):
         return await handle_knowledge_failure(
             request, KnowledgeBaseFailure(500, 1007, "Internal knowledge base failure"))
     return await auth.handle_internal_failure(request, exc)
@@ -65,7 +71,7 @@ def query_creator(request, *, create=False):
     return pairs[0][1].strip(GO_WHITESPACE).lower() if pairs else ""
 
 
-@router.post(KNOWLEDGE_BASE_PATH, status_code=201)
+@router.post(KNOWLEDGE_BASE_CREATE_PATH, status_code=201)
 async def create_knowledge_base(request: Request):
     raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
     query_creator(request, create=True)

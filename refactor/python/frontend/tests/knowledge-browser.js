@@ -36,7 +36,7 @@ async (page) => {
     assert(requests.filter(row => row.path.endsWith('knowledge-bases') && row.method === 'POST').length === 0, 'invalid form posted');
     await page.getByLabel('名称', { exact: true }).fill('  独立真实知识库 😀  ');
     await page.getByLabel('描述', { exact: true }).fill('真实 SQLite 持久化，未配置模型。');
-    const createdResponse = page.waitForResponse(response => response.url().endsWith('/api/v1/knowledge-bases') && response.request().method() === 'POST');
+    const createdResponse = page.waitForResponse(response => response.url().endsWith('/api/v1/knowledge-bases/create') && response.request().method() === 'POST');
     await page.getByLabel('名称', { exact: true }).press('Enter');
     assert((await createdResponse).status() === 201, 'create not201');
     await page.getByRole('heading', { name: '独立真实知识库 😀', exact: true }).waitFor();
@@ -91,7 +91,7 @@ async (page) => {
     // Verify uncertain result using a real committed response that is then deliberately dropped.
     await page.setViewportSize({ width: 1440, height: 900 });
     const drop = async route => { if (route.request().method() === 'POST') { const response = await route.fetch(); assert(response.status() === 201, 'dropped write not committed'); await route.abort('failed'); } else await route.continue(); };
-    await page.route('**/api/v1/knowledge-bases', drop);
+    await page.route('**/api/v1/knowledge-bases/create', drop);
     const before = requests.filter(row => row.method === 'POST' && row.path.endsWith('knowledge-bases')).length;
     await page.getByRole('button', { name: '创建知识库', exact: true }).click();
     await page.getByLabel('名称', { exact: true }).fill('响应丢失但已提交');
@@ -99,7 +99,7 @@ async (page) => {
     await page.getByText('创建结果未确认，请先刷新全部列表核对，不要直接重复提交。', { exact: true }).waitFor();
     await dialog.getByRole('button', { name: '创建知识库', exact: true }).click();
     assert(requests.filter(row => row.method === 'POST' && row.path.endsWith('knowledge-bases')).length === before + 1, 'uncertain POST repeated');
-    await page.unroute('**/api/v1/knowledge-bases', drop); await page.keyboard.press('Escape');
+    await page.unroute('**/api/v1/knowledge-bases/create', drop); await page.keyboard.press('Escape');
     await page.getByRole('button', { name: '刷新列表', exact: true }).click();
     await page.getByRole('heading', { name: '响应丢失但已提交', exact: true }).waitFor();
     passed.push('B08 real committed write with injected lost response is not resent; list verifies');

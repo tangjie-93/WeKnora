@@ -41,7 +41,7 @@
           <h3><span class="knowledge-operation-flow__number">3</span>只发送一次创建请求</h3>
           <p>请求层携带认证信息，发送名称与描述；创建请求不会自动重试。</p>
           <p class="knowledge-operation-flow__code"><code>submit()</code> → <code>createKnowledgeBase()</code> → <code>requestJson()</code></p>
-          <p class="knowledge-operation-flow__code"><code>POST /api/v1/knowledge-bases</code></p>
+          <p class="knowledge-operation-flow__code"><code>POST /api/v1/knowledge-bases/create</code></p>
         </article>
         <aside class="knowledge-operation-flow__branch" aria-label="创建结果未确认">
           <strong>异常 · 断网、超时或创建结果未确认</strong>
@@ -115,10 +115,13 @@
 <style scoped lang="less">
 .knowledge-operation-flow {
   min-width: 0;
+  width: 100%;
+  max-width: 1200px;
+  margin-inline: auto;
   color: var(--el-text-color-regular);
   overflow-wrap: anywhere;
   font-size: 13px;
-  line-height: 1.7;
+  line-height: 1.6;
 
   p { margin: 0; }
   code {
@@ -128,31 +131,33 @@
     font-size: 12px;
     white-space: normal;
   }
-  &__overview { padding: 12px 0; color: var(--el-text-color-primary); }
+  &__overview { padding: 8px 0; color: var(--el-text-color-primary); }
   &__guard,
   &__short-path {
-    padding: 12px;
+    padding: 10px;
     border: 1px solid var(--el-border-color);
     border-radius: var(--el-border-radius-base);
     background: var(--el-fill-color-light);
   }
-  &__guide { padding: 14px 0; color: var(--el-text-color-secondary); }
+  &__guide { padding: 8px 0; color: var(--el-text-color-secondary); }
   &__steps { margin: 0; padding: 0; list-style: none; }
   &__step {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 0.6fr);
-    column-gap: 28px;
-    align-items: center;
-    margin-bottom: 12px;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    grid-template-areas: "node branch" "connector .";
+    column-gap: 20px;
+    align-items: start;
+    margin-bottom: 8px;
   }
   &__node {
+    grid-area: node;
     min-width: 0;
-    padding: 14px;
+    padding: 10px;
     border: 1px solid var(--el-border-color);
     border-radius: var(--el-border-radius-base);
     background: var(--el-bg-color);
 
-    h3 { display: flex; align-items: baseline; gap: 8px; margin: 6px 0; font-size: 15px; color: var(--el-text-color-primary); }
+    h3 { display: flex; align-items: baseline; gap: 8px; margin: 4px 0; font-size: 15px; color: var(--el-text-color-primary); }
     &--end { border: 2px solid var(--el-color-primary); }
   }
   &__lane { color: var(--el-text-color-secondary); font-size: 12px; }
@@ -167,30 +172,32 @@
     border-radius: 50%;
     font-size: 12px;
   }
-  &__code { padding-top: 8px; }
-  &__note { margin-top: 10px !important; padding-top: 8px; border-top: 1px solid var(--el-border-color-light); }
+  &__code { padding-top: 4px; }
+  &__note { margin-top: 6px !important; padding-top: 6px; border-top: 1px solid var(--el-border-color-light); }
   &__branch {
+    grid-area: branch;
     position: relative;
     min-width: 0;
-    padding: 12px;
+    padding: 10px;
     border: 1px dashed var(--el-border-color-darker);
     border-radius: var(--el-border-radius-base);
     background: var(--el-fill-color-light);
 
     strong { display: block; margin-bottom: 4px; color: var(--el-text-color-primary); }
-    &::before { content: "→"; position: absolute; left: -25px; top: calc(50% - 16px); color: var(--el-text-color-regular); font-size: 22px; }
+    &::before { content: "→"; position: absolute; left: -20px; top: 8px; color: var(--el-text-color-regular); font-size: 18px; }
   }
   &__connector {
-    grid-column: 1;
-    padding-top: 10px;
+    grid-area: connector;
+    padding-top: 4px;
     text-align: center;
     font-size: 12px;
+    line-height: 1.5;
 
-    span { margin-right: 6px; font-size: 22px; vertical-align: middle; }
+    span { margin-right: 6px; font-size: 18px; line-height: 1; vertical-align: middle; }
   }
   &__references {
-    margin-top: 16px;
-    padding-top: 12px;
+    margin-top: 12px;
+    padding-top: 8px;
     border-top: 1px solid var(--el-border-color);
 
     summary {
@@ -205,7 +212,11 @@
     dd { margin: 4px 0 0; }
   }
   @container (max-width: 760px) {
-    &__step { grid-template-columns: minmax(0, 1fr); gap: 10px; }
+    &__step {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-areas: "node" "branch" "connector";
+      gap: 6px;
+    }
     &__branch {
       margin-left: 24px;
       &::before { content: "↳"; top: 8px; }

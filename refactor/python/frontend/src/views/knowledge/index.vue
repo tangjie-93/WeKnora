@@ -1,7 +1,6 @@
 <template>
   <section class="knowledge-page">
     <AppPageHeader
-      eyebrow="个人空间"
       title="知识库"
       description="创建空文档知识库，查看当前验证空间的真实记录。"
     >
@@ -14,13 +13,6 @@
         ></template
       >
     </AppPageHeader>
-    <el-alert
-      class="knowledge-page__notice"
-      title="本轮仅开放空库创建与列表：模型未配置、向量引擎不可用，不支持上传、检索或问答。每个空间最多 100 个非临时、未删除知识库，超出范围会明确报错。"
-      type="info"
-      :closable="false"
-      show-icon
-    />
     <el-skeleton
       v-if="accountQuery.isFetching.value || accountQuery.isPending.value"
       :rows="4"
@@ -44,10 +36,6 @@
     </div>
     <template v-else>
       <div class="knowledge-page__toolbar">
-        <p>
-          当前空间：<strong>{{ account.tenant.name }}</strong
-          ><span>空间 ID：{{ account.tenant.id }}</span>
-        </p>
         <div class="knowledge-page__actions">
           <label for="knowledge-base-creator">创建者</label
           ><el-select
@@ -254,18 +242,8 @@ watch(
   &__toolbar {
     display: flex;
     align-items: center;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 12px;
-  }
-  &__toolbar p {
-    min-width: 0;
-    margin: 0;
-    font-size: 13px;
-  }
-  &__toolbar span {
-    display: block;
-    color: var(--el-text-color-secondary);
-    font-size: 12px;
   }
   &__actions {
     display: flex;

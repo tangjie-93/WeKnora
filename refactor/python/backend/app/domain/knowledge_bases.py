@@ -3,6 +3,7 @@
 BODY_LIMIT = 1024 * 1024
 MAX_KNOWLEDGE_BASES = 100
 KNOWLEDGE_BASE_PATH = "/api/v1/knowledge-bases"
+KNOWLEDGE_BASE_CREATE_PATH = f"{KNOWLEDGE_BASE_PATH}/create"
 SUPPORTED_STORAGE = ("local", "minio", "cos", "tos", "s3", "oss", "ks3", "obs")
 # Go unicode.IsSpace, not Python's broader str.isspace (which includes U+001C..001F).
 GO_WHITESPACE = "\t\n\v\f\r \u0085                 　"

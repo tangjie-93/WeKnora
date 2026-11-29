@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/vue-query';
 import type { QueryFunctionContext } from '@tanstack/vue-query';
 import { ApiError, configureSessionAccess, errorMessage } from '../api/client';
 import { fetchCurrentAccount, loginAccount, logoutAccount, refreshSession } from '../api/auth';
+import { clearModelWriteState } from '../api/model-write-state';
 import { useSessionStore } from '../stores/session';
 import type { CurrentAccount, CurrentAccountView, LoginInput, RegistrationNotice, SessionActions, SessionRuntimeOptions } from '../types/auth';
 
@@ -18,10 +19,11 @@ function getRuntime(): SessionRuntimeOptions {
     if (!runtime) throw new Error('会话运行时尚未装配。');
     return runtime;
 }
-/** 取消并移除身份及知识库查询，不影响独立 health 缓存或其他公共查询。 */
+/** 取消并移除身份、知识库和模型查询及未知写标记，不影响独立 health 缓存或其他公共查询。 */
 function clearAuthQueries(): void {
     const { queryClient } = getRuntime();
-    for (const prefix of ['auth', 'knowledge-bases']) {
+    clearModelWriteState();
+    for (const prefix of ['auth', 'knowledge-bases', 'models']) {
         void queryClient.cancelQueries({ queryKey: [prefix] }).catch(() => undefined);
         queryClient.removeQueries({ queryKey: [prefix] });
     }

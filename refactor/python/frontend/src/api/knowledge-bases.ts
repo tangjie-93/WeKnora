@@ -75,7 +75,7 @@ export async function fetchKnowledgeBases(creator: KnowledgeBaseCreator, signal?
 /** 仅发送一次非幂等创建；不自动刷新重发 POST。@param input 白名单输入。@param signal 取消接收信号，不代表服务端回滚。@returns 已确认的服务端投影；失败抛安全错误并由 Hook 决定核对恢复。 */
 export async function createKnowledgeBase(input: CreateKnowledgeBaseInput, signal?: AbortSignal): Promise<KnowledgeBaseView> {
     try {
-        const value = await requestJson('/api/v1/knowledge-bases', { method: 'POST', body: input, authenticated: true, signal });
+        const value = await requestJson('/api/v1/knowledge-bases/create', { method: 'POST', body: input, authenticated: true, signal });
         if (!isRecord(value) || value.success !== true || !isKnowledgeBase(value.data)) throw contractFailure();
         return value.data;
     } catch (error) { throw knowledgeBaseFailure(error, true); }

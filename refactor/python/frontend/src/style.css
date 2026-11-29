@@ -1,8 +1,142 @@
 @import "tailwindcss";
 
 :root {
-    --el-color-primary: #176448;
-    --el-color-primary-light-9: #edf7f1;
+    color-scheme: dark;
+    --wk-primary: #55e6c1;
+    --wk-canvas: #070f1b;
+    --wk-surface-chrome: #0c1828;
+    --wk-surface: #111f32;
+    --wk-surface-raised: #172a40;
+    --wk-surface-soft: #183247;
+    --wk-on-accent: #07231f;
+    --wk-text: #e6f3f2;
+    --wk-text-secondary: #a4b9c7;
+    --wk-border: #3b6076;
+    --wk-focus: #55e6c1;
+    --wk-feedback-background: rgb(85 230 193 / 0.08);
+    --wk-shadow-soft: 0 8px 28px rgb(0 0 0 / 0.28), 0 0 0 1px rgb(85 230 193 / 0.05);
+    --wk-shadow-action: 0 3px 8px rgb(0 0 0 / 0.32);
+    --wk-duration-feedback: 140ms;
+    --wk-button-press: 1px;
+    --wk-duration-enter: 180ms;
+    --wk-duration-title: 160ms;
+    --wk-canvas-background:
+        radial-gradient(ellipse at 12% 0%, rgb(85 230 193 / 0.07), transparent 55%),
+        radial-gradient(ellipse at 90% 18%, rgb(82 163 215 / 0.06), transparent 50%),
+        linear-gradient(rgb(85 230 193 / 0.025) 1px, transparent 1px) 0 0 / 48px 48px,
+        linear-gradient(90deg, rgb(85 230 193 / 0.025) 1px, transparent 1px) 0 0 / 48px 48px,
+        var(--wk-canvas);
+
+    /* Dark weak fills blend toward surface, not white. */
+    --el-color-white: #ffffff;
+    --el-color-black: #000000;
+    --el-color-primary: var(--wk-primary);
+    --el-color-primary-rgb: 85, 230, 193;
+    --el-color-primary-light-1: #4ed2b3;
+    --el-color-primary-light-2: #47bea4;
+    --el-color-primary-light-3: #41aa96;
+    --el-color-primary-light-4: #3a9688;
+    --el-color-primary-light-5: #33827a;
+    --el-color-primary-light-6: #2c6f6b;
+    --el-color-primary-light-7: #255b5d;
+    --el-color-primary-light-8: #1f474f;
+    --el-color-primary-light-9: #183340;
+    --el-color-primary-dark-2: #47bea4;
+    --el-color-success: #66d9a0;
+    --el-color-success-rgb: 102, 217, 160;
+    --el-color-success-light-1: #5ec695;
+    --el-color-success-light-2: #55b48a;
+    --el-color-success-light-3: #4ca17f;
+    --el-color-success-light-4: #448f74;
+    --el-color-success-light-5: #3c7c69;
+    --el-color-success-light-6: #33695e;
+    --el-color-success-light-7: #2b5753;
+    --el-color-success-light-8: #224448;
+    --el-color-success-light-9: #1a323d;
+    --el-color-success-dark-2: #55b48a;
+    --el-color-warning: #f2c36b;
+    --el-color-warning-rgb: 242, 195, 107;
+    --el-color-warning-light-1: #dcb365;
+    --el-color-warning-light-2: #c5a260;
+    --el-color-warning-light-3: #ae925a;
+    --el-color-warning-light-4: #988154;
+    --el-color-warning-light-5: #82714e;
+    --el-color-warning-light-6: #6b6149;
+    --el-color-warning-light-7: #555043;
+    --el-color-warning-light-8: #3e403d;
+    --el-color-warning-light-9: #282f38;
+    --el-color-warning-dark-2: #c5a260;
+    --el-color-danger: #ff8b95;
+    --el-color-danger-rgb: 255, 139, 149;
+    --el-color-danger-light-1: #e7808b;
+    --el-color-danger-light-2: #cf7581;
+    --el-color-danger-light-3: #b86b77;
+    --el-color-danger-light-4: #a0606d;
+    --el-color-danger-light-5: #885564;
+    --el-color-danger-light-6: #704a5a;
+    --el-color-danger-light-7: #583f50;
+    --el-color-danger-light-8: #413546;
+    --el-color-danger-light-9: #292a3c;
+    --el-color-danger-dark-2: #cf7581;
+    --el-color-error: #ff8b95;
+    --el-color-error-rgb: 255, 139, 149;
+    --el-color-error-light-1: #e7808b;
+    --el-color-error-light-2: #cf7581;
+    --el-color-error-light-3: #b86b77;
+    --el-color-error-light-4: #a0606d;
+    --el-color-error-light-5: #885564;
+    --el-color-error-light-6: #704a5a;
+    --el-color-error-light-7: #583f50;
+    --el-color-error-light-8: #413546;
+    --el-color-error-light-9: #292a3c;
+    --el-color-error-dark-2: #cf7581;
+    --el-color-info: #9eb5cf;
+    --el-color-info-rgb: 158, 181, 207;
+    --el-color-info-light-1: #90a6bf;
+    --el-color-info-light-2: #8297b0;
+    --el-color-info-light-3: #7488a0;
+    --el-color-info-light-4: #667990;
+    --el-color-info-light-5: #586a80;
+    --el-color-info-light-6: #495b71;
+    --el-color-info-light-7: #3b4c61;
+    --el-color-info-light-8: #2d3d51;
+    --el-color-info-light-9: #1f2e42;
+    --el-color-info-dark-2: #8297b0;
+
+    --el-bg-color: var(--wk-surface);
+    --el-bg-color-page: var(--wk-canvas);
+    --el-bg-color-overlay: var(--wk-surface-raised);
+    --el-text-color-primary: var(--wk-text);
+    --el-text-color-regular: var(--wk-text);
+    --el-text-color-secondary: var(--wk-text-secondary);
+    --el-text-color-placeholder: #8da5b8;
+    --el-text-color-disabled: #687e91;
+    --el-fill-color: #21394e;
+    --el-fill-color-light: var(--wk-surface-soft);
+    --el-fill-color-lighter: #14283c;
+    --el-fill-color-extra-light: var(--wk-surface-chrome);
+    --el-fill-color-dark: #2a455c;
+    --el-fill-color-darker: #34546b;
+    --el-fill-color-blank: var(--wk-surface);
+    --el-border-color: var(--wk-border);
+    --el-border-color-light: #304d63;
+    --el-border-color-lighter: #243d52;
+    --el-border-color-extra-light: #1c3044;
+    --el-border-color-dark: #466d83;
+    --el-border-color-darker: #527b91;
+    --el-border-color-hover: #527b91;
+    --el-disabled-bg-color: #142438;
+    --el-disabled-text-color: var(--el-text-color-disabled);
+    --el-disabled-border-color: #2b4358;
+    --el-mask-color: rgb(7 15 27 / 0.82);
+    --el-mask-color-extra-light: rgb(7 15 27 / 0.45);
+    --el-overlay-color: rgb(0 0 0 / 0.8);
+    --el-overlay-color-light: rgb(0 0 0 / 0.7);
+    --el-overlay-color-lighter: rgb(0 0 0 / 0.6);
+    --el-box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+    --el-box-shadow-light: var(--wk-shadow-soft);
+    --el-box-shadow-lighter: 0 2px 10px rgb(0 0 0 / 0.24);
+    --el-box-shadow-dark: 0 12px 32px rgb(0 0 0 / 0.55);
     --el-border-radius-base: 8px;
     --el-font-size-base: 14px;
 }
@@ -16,13 +150,15 @@ body,
 body {
     min-width: 320px;
     overflow: hidden;
-    background: var(--el-fill-color-extra-light);
+    background: var(--wk-canvas-background);
     color: var(--el-text-color-primary);
     font-family: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 a { color: var(--el-color-primary); text-decoration: none; }
-a:hover { text-decoration: underline; }
+@media (hover: hover) and (pointer: fine) {
+    a[href]:not([disabled], [aria-disabled="true"], .is-disabled):not(:where([disabled] *, [aria-disabled="true"] *, .is-disabled *)):hover { text-decoration: underline; }
+}
 button, input { font: inherit; }
 code { padding: 1px 4px; border-radius: 4px; background: var(--el-fill-color); font-size: .9em; overflow-wrap: anywhere; }
 .skip-link { position: fixed; top: -100px; left: 12px; z-index: 50; padding: 8px; background: var(--el-bg-color); }
@@ -32,3 +168,397 @@ code { padding: 1px 4px; border-radius: 4px; background: var(--el-fill-color); f
 .el-form-item { margin-bottom: 12px; }
 .el-form-item__label { padding-bottom: 4px; font-weight: 600; line-height: 1.25; }
 .el-button { min-height: 32px; }
+
+/* Component-local defaults must be overridden on the component, not the root. */
+:root .el-button--primary {
+    --wk-button-color: var(--el-color-primary);
+    --wk-button-hover: #6eeaca;
+    --wk-button-active: var(--el-color-primary-dark-2);
+    --wk-button-soft: var(--el-color-primary-light-9);
+    --wk-button-border: var(--el-color-primary-light-5);
+}
+
+:root .el-button--success {
+    --wk-button-color: var(--el-color-success);
+    --wk-button-hover: #7ddfae;
+    --wk-button-active: var(--el-color-success-dark-2);
+    --wk-button-soft: var(--el-color-success-light-9);
+    --wk-button-border: var(--el-color-success-light-5);
+}
+
+:root .el-button--warning {
+    --wk-button-color: var(--el-color-warning);
+    --wk-button-hover: #f4cc81;
+    --wk-button-active: var(--el-color-warning-dark-2);
+    --wk-button-soft: var(--el-color-warning-light-9);
+    --wk-button-border: var(--el-color-warning-light-5);
+}
+
+:root .el-button--danger {
+    --wk-button-color: var(--el-color-danger);
+    --wk-button-hover: #ff9ca5;
+    --wk-button-active: var(--el-color-danger-dark-2);
+    --wk-button-soft: var(--el-color-danger-light-9);
+    --wk-button-border: var(--el-color-danger-light-5);
+}
+
+:root .el-button--info {
+    --wk-button-color: var(--el-color-info);
+    --wk-button-hover: #adc0d6;
+    --wk-button-active: var(--el-color-info-dark-2);
+    --wk-button-soft: var(--el-color-info-light-9);
+    --wk-button-border: var(--el-color-info-light-5);
+}
+
+:root .el-button:is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger, .el-button--info) {
+    --el-button-outline-color: var(--wk-button-color);
+
+    &:not(.is-plain, .is-text, .is-link, .is-dashed) {
+        --el-button-text-color: var(--wk-on-accent);
+        --el-button-bg-color: var(--wk-button-color);
+        --el-button-border-color: var(--wk-button-color);
+        --el-button-hover-text-color: var(--wk-on-accent);
+        --el-button-hover-bg-color: var(--wk-button-hover);
+        --el-button-hover-border-color: var(--wk-button-hover);
+        --el-button-active-text-color: var(--wk-on-accent);
+        --el-button-active-bg-color: var(--wk-button-active);
+        --el-button-active-border-color: var(--wk-button-active);
+    }
+
+    &.is-plain:not(.is-text, .is-link) {
+        --el-button-text-color: var(--wk-button-color);
+        --el-button-bg-color: var(--wk-button-soft);
+        --el-button-border-color: var(--wk-button-border);
+        --el-button-hover-text-color: var(--wk-on-accent);
+        --el-button-hover-bg-color: var(--wk-button-hover);
+        --el-button-hover-border-color: var(--wk-button-hover);
+        --el-button-active-text-color: var(--wk-on-accent);
+        --el-button-active-bg-color: var(--wk-button-active);
+        --el-button-active-border-color: var(--wk-button-active);
+    }
+
+    &.is-text {
+        --el-button-text-color: var(--wk-button-color);
+        --el-button-hover-text-color: var(--wk-button-hover);
+        --el-button-active-text-color: var(--wk-button-active);
+        --el-fill-color-light: var(--wk-button-soft);
+        --el-fill-color: var(--wk-button-soft);
+        --el-fill-color-dark: var(--wk-button-soft);
+
+        &:not(.is-disabled, .is-loading, :disabled, [disabled], [aria-disabled="true"]) {
+            &:hover { color: var(--el-button-hover-text-color); }
+            &:active { color: var(--el-button-active-text-color); }
+        }
+    }
+
+    &.is-link {
+        --el-button-text-color: var(--wk-button-color);
+        --el-button-hover-link-text-color: var(--wk-button-hover);
+        --el-button-active-color: var(--wk-button-active);
+
+        &:not(.is-disabled, .is-loading, :disabled, [disabled], [aria-disabled="true"]):hover {
+            background-color: var(--wk-button-soft);
+        }
+    }
+
+    /* The library also paints disabled plain/text/link colors directly. */
+    &:is(.is-disabled, :disabled, [disabled], [aria-disabled="true"]) {
+        --el-button-disabled-text-color: var(--el-disabled-text-color);
+        --el-button-disabled-bg-color: var(--el-disabled-bg-color);
+        --el-button-disabled-border-color: var(--el-disabled-border-color);
+        color: var(--el-button-disabled-text-color);
+
+        &:is(:hover, :focus, :active) { color: var(--el-button-disabled-text-color); }
+
+        &:not(.is-text, .is-link),
+        &:not(.is-text, .is-link):is(:hover, :focus, :active) {
+            background-color: var(--el-button-disabled-bg-color);
+            border-color: var(--el-button-disabled-border-color);
+        }
+    }
+}
+
+:root .el-radio-button {
+    --el-radio-button-checked-text-color: var(--wk-on-accent);
+    --el-radio-button-checked-bg-color: var(--wk-primary);
+    --el-radio-button-checked-border-color: var(--wk-primary);
+    --el-radio-button-disabled-checked-fill: #24483f;
+
+    & > .el-radio-button__original-radio:disabled:checked + .el-radio-button__inner {
+        color: var(--wk-text-secondary);
+    }
+}
+
+:root .el-tag.el-tag--dark {
+    --el-tag-text-color: var(--wk-on-accent);
+
+    & .el-tag__close:hover {
+        color: var(--wk-on-accent);
+        background-color: rgb(7 35 31 / 0.12);
+    }
+}
+
+:root .el-tag .el-tag__close:hover { color: var(--wk-on-accent); }
+
+:root .el-alert.is-dark {
+    color: var(--wk-on-accent);
+
+    & .el-alert__description,
+    & .el-alert__close-btn { color: var(--wk-on-accent); }
+}
+
+:root .el-empty {
+    --el-empty-fill-color-0: #34546b;
+    --el-empty-fill-color-1: #304e65;
+    --el-empty-fill-color-2: #2b475e;
+    --el-empty-fill-color-3: #274158;
+    --el-empty-fill-color-4: #223b51;
+    --el-empty-fill-color-5: #1e354b;
+    --el-empty-fill-color-6: #1a2f44;
+    --el-empty-fill-color-7: #16293e;
+    --el-empty-fill-color-8: #122437;
+    --el-empty-fill-color-9: #0e1e30;
+}
+
+:root .el-skeleton {
+    --el-skeleton-color: var(--el-fill-color);
+    --el-skeleton-to-color: var(--el-fill-color-darker);
+}
+
+:root .el-scrollbar {
+    --el-scrollbar-bg-color: var(--wk-text-secondary);
+    --el-scrollbar-hover-bg-color: var(--wk-text);
+}
+
+:root .el-popper.is-dark {
+    --el-popper-bg-color-dark: var(--wk-surface-raised);
+    color: var(--wk-text);
+    background: var(--el-popper-bg-color-dark);
+    border-color: var(--el-border-color-light);
+
+    & > .el-popper__arrow::before {
+        background: var(--el-popper-bg-color-dark);
+        border-color: var(--el-border-color-light);
+    }
+}
+
+/* Root inheritance also reaches body-teleported overlays and their fixed footer. */
+:root .el-dialog {
+    --el-bg-color: var(--wk-surface-raised);
+    --el-dialog-bg-color: var(--wk-surface-raised);
+}
+
+:root .el-drawer {
+    --el-bg-color: var(--wk-surface-raised);
+    --el-drawer-bg-color: var(--wk-surface-raised);
+}
+
+:root .el-message-box { --el-bg-color: var(--wk-surface-raised); }
+
+:root .app-brand > .app-brand__mark { color: var(--wk-on-accent); }
+
+/* Only real controls opt in; a busy form must not disable its close button. */
+:where(
+    button, .el-button, .el-dialog__headerbtn, .el-drawer__close-btn, .el-message-box__headerbtn,
+    a[href], .el-menu-item, .el-select-dropdown__item,
+    input:not([type="hidden"], [type="radio"], [type="checkbox"], .el-radio__original, .el-radio-button__original-radio), textarea, select,
+    .el-input__wrapper, .el-select__wrapper, .el-radio, .el-radio-button__inner,
+    details > summary, .el-collapse-item__header,
+    .el-input__password, .el-input__clear, .el-textarea__clear, .el-select__clear
+):not(:disabled, [disabled], [aria-disabled="true"], .is-disabled, .is-loading):not(:has(:disabled)):not(:where(
+    .el-button.is-disabled, .el-button.is-loading,
+    :is(.el-button, .el-input, .el-textarea, .el-select, .el-select__wrapper,
+        .el-radio, .el-radio__input, .el-radio-button, .el-radio-group, .el-collapse-item):is(.is-disabled, .is-loading, [disabled], [aria-disabled="true"]),
+    :is(.el-input, .el-textarea, .el-select__wrapper, .el-radio, .el-radio-button):has(:disabled)
+) *) {
+    transition: color var(--wk-duration-feedback), background-color var(--wk-duration-feedback),
+        border-color var(--wk-duration-feedback), box-shadow var(--wk-duration-feedback);
+
+    /* Hidden radio inputs paint their keyboard ring on the visible sibling below. */
+    &:focus-visible:not(.el-radio__original, .el-radio-button__original-radio, .el-input__inner, .el-select__input) {
+        outline: 2px solid var(--wk-control-focus, var(--wk-focus));
+        outline-offset: 2px;
+    }
+
+    &:where(button, .el-button, .el-dialog__headerbtn, .el-drawer__close-btn, .el-message-box__headerbtn) {
+        cursor: pointer;
+
+        &:active { box-shadow: var(--wk-shadow-action); }
+
+        /* Only enabled physical buttons press; links and positioned close icons stay still. */
+        &:where(button):not(.is-text, .is-link, .el-dialog__headerbtn, .el-drawer__close-btn,
+            .el-message-box__headerbtn, .el-alert__close-btn, .el-tag__close,
+            .el-input__password, .el-input__clear, .el-textarea__clear, .el-select__clear):active {
+            translate: 0 var(--wk-button-press);
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            &:hover {
+                box-shadow: var(--wk-shadow-action);
+            }
+
+            /* Text/link feedback stays weak; semantic foregrounds remain independent. */
+            &.el-button:where(.is-text, .is-link):hover {
+                background-color: var(--wk-feedback-background);
+            }
+
+            &:not(.el-button):hover { background-color: var(--wk-feedback-background); }
+        }
+    }
+
+    &:where(a[href]):not(.skip-link) {
+        text-underline-offset: 3px;
+
+        &:active { text-decoration: underline; }
+
+        @media (hover: hover) and (pointer: fine) {
+            &:not([aria-current], .router-link-exact-active):hover { text-decoration: underline; }
+
+            &:where(.app-brand, .brand):hover {
+                background-color: var(--wk-surface-soft);
+            }
+        }
+    }
+
+    &:where(.el-menu-item, .product-layout__mobile-nav a[href], .el-select-dropdown__item,
+        details > summary, .el-collapse-item__header) {
+        cursor: pointer;
+
+        /* No color or background overrides for active/selected navigation or options. */
+        &:not(.is-active, .is-selected, [aria-selected="true"], [aria-current]):active {
+            background-color: var(--wk-surface-soft);
+            box-shadow: inset 0 0 0 1px var(--wk-border);
+        }
+
+        @media (hover: hover) and (pointer: fine) {
+            &:not(.is-active, .is-selected, [aria-selected="true"], [aria-current]):hover {
+                background-color: var(--wk-surface-soft);
+                box-shadow: inset 0 0 0 1px var(--wk-border);
+            }
+        }
+    }
+
+    /* Wrapper focus is independent of hover, selected state, and editability. */
+    &:where(.el-input__wrapper, .el-select__wrapper):focus-within {
+        outline: 2px solid var(--wk-control-focus, var(--wk-focus));
+        outline-offset: 2px;
+    }
+
+    /* Do not replace component error borders or suggest readonly fields are editable. */
+    &:where(
+        input:not(.el-input__inner, .el-select__input, .el-radio__original, .el-radio-button__original-radio,
+            [type="radio"], [type="checkbox"], [type="button"], [type="submit"], [type="reset"]),
+        textarea, select, .el-input__wrapper, .el-select__wrapper
+    ):not([readonly], [aria-readonly="true"], [aria-invalid="true"]):not(:has(
+        .el-input__inner[readonly], textarea[readonly], [aria-readonly="true"], [aria-invalid="true"], :disabled
+    )):not(:where(.el-form-item.is-error, .invalid) *) {
+        @media (hover: hover) and (pointer: fine) {
+            &:hover:not(:focus, :focus-within, .is-focus, .is-focused) {
+                background-color: var(--wk-surface-soft);
+                border-color: var(--wk-primary);
+                box-shadow: inset 0 0 0 1px var(--wk-primary);
+            }
+        }
+    }
+
+    &:where(.el-radio, .el-radio-button__inner, input[type="radio"]):not(:has(:disabled)):not(:where(
+        .el-radio.is-checked, .el-radio-button.is-active, .el-form-item.is-error
+    ) *):not(.is-checked, [aria-checked="true"], :checked) {
+        @media (hover: hover) and (pointer: fine) {
+            &:hover {
+                background-color: var(--wk-surface-soft);
+                border-color: var(--wk-primary);
+            }
+        }
+    }
+
+    &:where(.el-input__password, .el-input__clear, .el-textarea__clear, .el-select__clear):not(:where(
+        .el-input:has(input[readonly]), .el-textarea:has(textarea[readonly])
+    ) *) {
+        @media (hover: hover) and (pointer: fine) {
+            &:hover {
+                color: var(--wk-control-focus, var(--wk-primary));
+                background-color: var(--wk-surface-soft);
+            }
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        transition-duration: 1ms;
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    :root { --wk-button-press: 0px; }
+}
+
+/* Use the library's error color without changing its validation/selected borders. */
+.el-form-item.is-error,
+.invalid,
+.el-button--danger,
+:where(input, textarea, select, .el-input, .el-select)[aria-invalid="true"],
+:where(.el-input__wrapper, .el-select__wrapper):has([aria-invalid="true"]) {
+    --wk-control-focus: var(--el-color-danger);
+}
+
+/* Native disabled fieldsets also match :disabled on the hidden original input. */
+.el-radio-button:not(.is-disabled, [disabled], [aria-disabled="true"])
+> .el-radio-button__original-radio:not(:disabled, [disabled], [aria-disabled="true"]):focus-visible
++ .el-radio-button__inner,
+.el-radio:not(.is-disabled, [disabled], [aria-disabled="true"])
+.el-radio__input:not(.is-disabled)
+> .el-radio__original:not(:disabled, [disabled], [aria-disabled="true"]):focus-visible
++ .el-radio__inner {
+    outline: 2px solid var(--wk-control-focus, var(--wk-focus));
+    outline-offset: 2px;
+}
+
+/* Seven mutually exclusive leaf roots: opacity never creates a fixed containing block. */
+:where(.auth-form-card, .knowledge-page, .models-page, .account-page,
+    .health-page, .progress-page, .not-found-page__panel) {
+    animation: wk-leaf-enter var(--wk-duration-enter) ease-out;
+
+    @media (prefers-reduced-motion: reduce) { animation: none; }
+}
+
+/* Auth headers live inside el-card__body; other page headers are direct children. */
+:where(.auth-form-card > .el-card__body > .app-page-header,
+    .knowledge-page > .app-page-header, .models-page > .app-page-header,
+    .account-page > .app-page-header, .health-page > .app-page-header,
+    .progress-page > .app-page-header, .not-found-page__panel > h1) {
+    animation: wk-title-enter var(--wk-duration-title) ease-out;
+
+    @media (prefers-reduced-motion: reduce) { animation: none; }
+}
+
+@keyframes wk-leaf-enter {
+    from { opacity: 0.65; }
+    to { opacity: 1; }
+}
+
+@keyframes wk-title-enter {
+    from { transform: translateY(4px); }
+    to { transform: translateY(0); }
+}
+
+/* Only actual library overlay transition nodes, not every component/descendant. */
+@media (prefers-reduced-motion: reduce) {
+    .dialog-fade-enter-active,
+    .dialog-fade-leave-active,
+    .dialog-fade-enter-active > .el-overlay-dialog,
+    .dialog-fade-leave-active > .el-overlay-dialog,
+    .is-message-box.fade-in-linear-enter-active,
+    .is-message-box.fade-in-linear-leave-active,
+    .fade-in-linear-enter-active > .el-overlay-message-box,
+    .fade-in-linear-leave-active > .el-overlay-message-box {
+        animation-duration: 1ms;
+        transition-duration: 1ms;
+    }
+
+    .el-drawer-fade-enter-active,
+    .el-drawer-fade-leave-active,
+    .el-drawer-fade-enter-active > .el-drawer,
+    .el-drawer-fade-leave-active > .el-drawer {
+        transition-duration: 1ms;
+    }
+}

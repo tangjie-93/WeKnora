@@ -2,7 +2,7 @@
 
 from starlette.responses import JSONResponse
 
-from app.domain.knowledge_bases import BODY_LIMIT, KNOWLEDGE_BASE_PATH
+from app.domain.knowledge_bases import BODY_LIMIT, KNOWLEDGE_BASE_CREATE_PATH
 
 
 class KnowledgeBaseBodyLimitMiddleware:
@@ -10,7 +10,7 @@ class KnowledgeBaseBodyLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] != KNOWLEDGE_BASE_PATH:
+        if scope["type"] != "http" or scope["path"] != KNOWLEDGE_BASE_CREATE_PATH:
             return await self.app(scope, receive, send)
 
         async def no_store_send(message):

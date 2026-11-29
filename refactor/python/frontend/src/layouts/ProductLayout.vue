@@ -8,6 +8,10 @@
                     <span class="product-layout__menu-icon" aria-hidden="true">▣</span>
                     <span>知识库</span>
                 </el-menu-item>
+                <el-menu-item index="/models">
+                    <span class="product-layout__menu-icon" aria-hidden="true">M</span>
+                    <span>模型管理</span>
+                </el-menu-item>
                 <el-menu-item index="/account">
                     <span class="product-layout__menu-icon" aria-hidden="true">⌂</span>
                     <span>账户与空间</span>
@@ -63,12 +67,13 @@ const { signOut, isLoggingOut } = useSession();
 const isMenuOpen = ref(false);
 const navigationItems = [
     { path: '/knowledge-bases', label: '知识库' },
+    { path: '/models', label: '模型管理' },
     { path: '/account', label: '账户与空间' },
     { path: '/workbench/health', label: '服务检测' },
     { path: '/workbench/progress', label: '开发进度' },
 ];
-const activeMenu = computed(() => route.path.startsWith('/knowledge-bases') ? '/knowledge-bases' : route.path.startsWith('/workbench/progress') ? '/workbench/progress' : route.path.startsWith('/workbench') ? '/workbench/health' : '/account');
-const headerTitle = computed(() => activeMenu.value === '/knowledge-bases' ? '个人 / 知识库' : activeMenu.value === '/account' ? '个人 / 账户与空间' : activeMenu.value === '/workbench/progress' ? '辅助工具 / 开发进度' : '辅助工具 / 服务检测');
+const activeMenu = computed(() => route.path.startsWith('/knowledge-bases') ? '/knowledge-bases' : route.path.startsWith('/models') ? '/models' : route.path.startsWith('/workbench/progress') ? '/workbench/progress' : route.path.startsWith('/workbench') ? '/workbench/health' : '/account');
+const headerTitle = computed(() => activeMenu.value === '/knowledge-bases' ? '个人 / 知识库' : activeMenu.value === '/models' ? '个人 / 模型管理' : activeMenu.value === '/account' ? '个人 / 账户与空间' : activeMenu.value === '/workbench/progress' ? '辅助工具 / 开发进度' : '辅助工具 / 服务检测');
 
 /** 将键盘焦点移至独立滚动的主内容区域。 */
 function focusMainContent(): void {
@@ -108,8 +113,8 @@ async function signOutFromMenu(): Promise<void> {
         flex-direction: column;
         padding: 16px 12px;
         overflow: hidden;
-        border-right: 1px solid var(--el-border-color-light);
-        background: var(--el-bg-color);
+        border-right: 1px solid var(--wk-border, var(--el-border-color-light));
+        background: var(--wk-surface-chrome, var(--el-bg-color));
     }
 
     &__brand {
@@ -131,7 +136,11 @@ async function signOutFromMenu(): Promise<void> {
             color: var(--el-text-color-secondary);
             font-size: 13px;
 
-            &:hover { background: var(--el-fill-color-light); }
+            @media (hover: hover) and (pointer: fine) {
+                &:not(.is-active):not(.is-disabled):not(:disabled):not([disabled]):not([aria-disabled='true']):not(:focus-visible):not(:focus-within):not(:where(.is-disabled *, [disabled] *, [aria-disabled='true'] *)):hover {
+                    background: var(--wk-feedback-background, var(--el-fill-color-light));
+                }
+            }
             &.is-active { background: var(--el-color-primary-light-9); color: var(--el-color-primary); font-weight: 600; }
         }
     }
@@ -166,8 +175,8 @@ async function signOutFromMenu(): Promise<void> {
         justify-content: space-between;
         gap: 12px;
         padding: 0 18px;
-        border-bottom: 1px solid var(--el-border-color-light);
-        background: var(--el-bg-color);
+        border-bottom: 1px solid var(--wk-border, var(--el-border-color-light));
+        background: var(--wk-surface-chrome, var(--el-bg-color));
         color: var(--el-text-color-secondary);
         font-size: 13px;
     }
@@ -208,7 +217,7 @@ async function signOutFromMenu(): Promise<void> {
         height: calc(100dvh - 56px);
         padding: 0;
         overflow: hidden;
-        background: var(--el-fill-color-extra-light);
+        background: var(--wk-canvas-background, var(--el-fill-color-extra-light));
     }
 
     &__scrollbar {

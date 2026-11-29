@@ -19,6 +19,7 @@ from app.repositories import knowledge_bases as repository
 from app.services import knowledge_bases as service
 
 PATH = "/api/v1/knowledge-bases"
+CREATE_PATH = "/api/v1/knowledge-bases/create"
 
 
 @pytest.fixture
@@ -30,7 +31,7 @@ def kb(auth, monkeypatch):  # noqa: F811 - imported pytest fixture
 
 
 def create(kb, **body):
-    return kb[0].post(PATH, headers=kb[4], json={"name": "真实空知识库", **body})
+    return kb[0].post(CREATE_PATH, headers=kb[4], json={"name": "真实空知识库", **body})
 
 
 def listing(kb, query=""):
@@ -108,7 +109,7 @@ def test_empty_create_exact_dto_persistence_and_audit(kb):
         "chunking_config", "storage_backend_id", "vector_store_id", "profile_config", "is_temporary")],
 ])
 def test_strict_request_rejected_without_write(kb, body):
-    error(kb[0].post(PATH, headers=kb[4], json=body), 400, 1000)
+    error(kb[0].post(CREATE_PATH, headers=kb[4], json=body), 400, 1000)
     assert sql(kb[2], "SELECT COUNT(*) FROM knowledge_bases") == [(0,)]
 
 
@@ -118,7 +119,7 @@ def test_strict_request_rejected_without_write(kb, body):
     b'{"name":' + b'[' * 1200 + b'0' + b']' * 1200 + b'}', b'x' * (1024 * 1024 + 1),
 ])
 def test_strict_raw_json_and_body_bound(kb, raw):
-    response = kb[0].post(PATH, headers={**kb[4], "Content-Type": "application/json"}, content=raw)
+    response = kb[0].post(CREATE_PATH, headers={**kb[4], "Content-Type": "application/json"}, content=raw)
     error(response, 400, 1000)
     assert sql(kb[2], "SELECT COUNT(*) FROM knowledge_bases") == [(0,)]
 
@@ -127,13 +128,13 @@ def test_unicode_boundaries_empty_type_and_content_type(kb):
     response = create(kb, name="😀" * 255, description="😀" * 4000, type="", embedding_model_id="")
     assert response.status_code == 201 and response.json()["data"]["type"] == "document"
     assert create(kb, name="﻿").json()["data"]["name"] == "﻿"
-    error(kb[0].post(PATH, headers={**kb[4], "Content-Type": "text/plain"}, content='{"name":"a"}'), 400, 1000)
+    error(kb[0].post(CREATE_PATH, headers={**kb[4], "Content-Type": "text/plain"}, content='{"name":"a"}'), 400, 1000)
 
 
 @pytest.mark.parametrize("query", ["?page=1", "?creator=all&creator=mine", "?limit=1", "?agent_id=x", "?x=y"])
 def test_query_whitelist(kb, query):
     error(listing(kb, query), 400, 1000)
-    error(kb[0].post(PATH + query, headers=kb[4], json={"name": "x"}), 400, 1000)
+    error(kb[0].post(CREATE_PATH + query, headers=kb[4], json={"name": "x"}), 400, 1000)
 
 
 @pytest.mark.parametrize("role", ["owner", "admin", "contributor", "viewer"])
@@ -170,14 +171,16 @@ def test_auth_and_tenant_reject_both_methods(kb, mutation):
         headers["X-Tenant-ID"] = "-1"
         status, code = 400, 1010
     for method in ("GET", "POST"):
-        response = kb[0].request(method, PATH, headers=headers, **({"json": {"name": "x"}} if method == "POST" else {}))
+        path = CREATE_PATH if method == "POST" else PATH
+        response = kb[0].request(method, path, headers=headers, **({"json": {"name": "x"}} if method == "POST" else {}))
         error(response, status, code)
     assert sql(kb[2], "SELECT COUNT(*) FROM knowledge_bases") == [(0,)]
 
 
 def test_overlong_bearer_preserves_400_1010(kb):
     for method in ("GET", "POST"):
-        response = kb[0].request(method, PATH, headers=bearer("x" * 4097),
+        path = CREATE_PATH if method == "POST" else PATH
+        response = kb[0].request(method, path, headers=bearer("x" * 4097),
                                  **({"json": {"name": "x"}} if method == "POST" else {}))
         error(response, 400, 1010)
         assert response.json()["error"]["message"] == "Authentication token is too long"
