@@ -1,6 +1,13 @@
 <template>
     <section class="models-page">
-        <AppPageHeader eyebrow="个人空间" title="模型管理" description="管理当前空间的远程模型与密钥，按需检测连接。" />
+        <AppPageHeader title="模型管理" description="管理当前空间的远程模型与密钥，按需检测连接。">
+            <template v-if="!accountQuery.isFetching.value && !accountQuery.isPending.value && !accountQuery.isError.value && account" #actions>
+                <div class="models-page__toolbar">
+                    <el-button id="create-model-trigger" type="primary" :disabled="!canCreate || isSubmitting || needsVerification" @click="openCreateDialog">创建模型配置</el-button>
+                    <el-button :loading="listQuery.isFetching.value" :disabled="isSubmitting" @click="retryList">{{ needsVerification ? '刷新列表并核对结果' : '刷新列表' }}</el-button>
+                </div>
+            </template>
+        </AppPageHeader>
         <div v-if="accountQuery.isFetching.value || accountQuery.isPending.value" role="status" aria-live="polite">
             <p>正在验证账户与当前空间…</p><el-skeleton :rows="4" animated />
         </div>
@@ -8,11 +15,7 @@
             <el-alert title="暂时无法验证当前账户与空间" :description="errorMessage(accountQuery.error.value)" type="error" :closable="false" show-icon />
             <div class="models-page__actions"><el-button :loading="accountQuery.isFetching.value" @click="accountQuery.refetch()">重试账户验证</el-button><el-button :loading="isLoggingOut" @click="signOut">退出登录</el-button></div>
         </div>
-        <template v-else>
-            <div class="models-page__toolbar">
-                <el-button id="create-model-trigger" type="primary" :disabled="!canCreate || isSubmitting || needsVerification" @click="openCreateDialog">创建模型配置</el-button>
-                <el-button :loading="listQuery.isFetching.value" :disabled="isSubmitting" @click="retryList">{{ needsVerification ? '刷新列表并核对结果' : '刷新列表' }}</el-button>
-            </div>
+        <div v-else class="models-page__content">
             <el-alert v-if="needsVerification && !isSubmitting" class="models-page__notice" title="上次写入结果尚未确认，可能已经保存。请先刷新完整列表，比对名称、时间与模型 ID，再决定是否创建；不要重复提交。" type="warning" :closable="false" show-icon role="status" />
             <el-alert v-if="submitError && !isDialogOpen" class="models-page__notice" :title="submitError" type="warning" :closable="false" show-icon role="status" />
             <p v-if="!canCreate" class="models-page__boundary">创建仅限当前空间 owner / admin 成员；其他成员只可查看，服务地址仅管理员可见。个人空间所有者不等于系统管理员。</p>
@@ -23,13 +26,13 @@
                 <el-alert title="模型列表读取失败，不代表空间为空" :description="listQuery.error.value?.message" type="error" :closable="false" show-icon />
                 <el-button :disabled="isSubmitting" @click="retryList">重试列表</el-button>
             </div>
-            <el-card v-else-if="listQuery.isSuccess.value && items.length === 0" shadow="never">
+            <el-card v-else-if="listQuery.isSuccess.value && items.length === 0" class="models-page__empty" shadow="never">
                 <el-empty description="当前空间还没有模型配置"><el-button type="primary" :disabled="!canCreate || isSubmitting || needsVerification" @click="openCreateDialog">创建模型配置</el-button></el-empty>
             </el-card>
             <ModelList v-else-if="listQuery.isSuccess.value" :items="items" :can-manage="canManage && !isSubmitting && !needsVerification" :manage="openCredentialsDialog" />
             <CreateModelDialog :key="dialogScope" v-model="isDialogOpen" :is-submitting="isSubmitting" :submit-error="submitError" :can-create="canCreate" :needs-verification="needsVerification" :submit="submit" />
             <ModelCredentialsDialog :key="`credentials:${dialogScope}`" v-model="isCredentialsOpen" :model="credentialModel" :owner-key="dialogScope" :can-manage="canManage" :on-changed="refreshAfterCredentialChange" />
-        </template>
+        </div>
     </section>
 </template>
 
@@ -95,11 +98,25 @@ watch(isDialogOpen, handleDialogVisibility, { flush: 'sync' });
 
 <style scoped lang="less">
 .models-page {
+    display: flex;
+    flex-direction: column;
+    // ProductLayout header: 56px; AppContent vertical padding: 18px on each side.
+    min-height: calc(100dvh - 56px - 36px);
     min-width: 0;
     overflow-wrap: anywhere;
 
-    &__notice, &__boundary, &__toolbar { margin-bottom: 12px; }
+    &__content { display: flex; flex: 1; flex-direction: column; min-width: 0; }
+    &__content > * { flex-shrink: 0; }
+    &__empty {
+        display: flex;
+        flex: 1;
+        flex-direction: column;
+        & :deep(.el-card__body) { display: flex; flex: 1; align-items: center; justify-content: center; }
+    }
+    &__notice, &__boundary { margin-bottom: 12px; }
     &__boundary { color: var(--el-text-color-secondary); font-size: 12px; line-height: 1.7; }
+    & :deep(.app-page-header) { flex-shrink: 0; align-items: flex-end; }
+    & :deep(.app-page-header__actions) { max-width: 100%; }
     &__toolbar {
         display: flex;
         flex-wrap: wrap;

@@ -4,14 +4,36 @@
       title="知识库"
       description="创建空文档知识库，查看当前验证空间的真实记录。"
     >
-      <template #actions
-        ><el-button
-          type="primary"
-          :disabled="!canCreate || isSubmitting"
-          @click="openCreateDialog"
-          >创建知识库</el-button
-        ></template
-      >
+      <template #actions>
+        <div class="knowledge-page__actions">
+          <el-button
+            type="primary"
+            :disabled="!canCreate || isSubmitting"
+            @click="openCreateDialog"
+            >创建知识库</el-button
+          >
+          <template v-if="!accountQuery.isFetching.value && !accountQuery.isPending.value && account">
+            <div class="knowledge-page__creator">
+              <label for="knowledge-base-creator">创建者</label
+              ><el-select
+                id="knowledge-base-creator"
+                v-model="creator"
+                aria-label="按创建者筛选"
+                :disabled="isSubmitting"
+                @change="syncCreatorQuery"
+                ><el-option label="全部" value="all" /><el-option
+                  label="我创建的"
+                  value="mine" /><el-option
+                  label="其他成员创建的"
+                  value="others" /></el-select
+              >
+            </div>
+            <el-button :loading="listQuery.isFetching.value" @click="retryList"
+              >刷新列表</el-button
+            >
+          </template>
+        </div>
+      </template>
     </AppPageHeader>
     <el-skeleton
       v-if="accountQuery.isFetching.value || accountQuery.isPending.value"
@@ -35,24 +57,6 @@
       </div>
     </div>
     <template v-else>
-      <div class="knowledge-page__toolbar">
-        <div class="knowledge-page__actions">
-          <label for="knowledge-base-creator">创建者</label
-          ><el-select
-            id="knowledge-base-creator"
-            v-model="creator"
-            aria-label="按创建者筛选"
-            :disabled="isSubmitting"
-            ><el-option label="全部" value="all" /><el-option
-              label="我创建的"
-              value="mine" /><el-option
-              label="其他成员创建的"
-              value="others" /></el-select
-          ><el-button :loading="listQuery.isFetching.value" @click="retryList"
-            >刷新列表</el-button
-          >
-        </div>
-      </div>
       <el-alert
         v-if="submitError && !isDialogOpen"
         class="knowledge-page__notice"
@@ -104,7 +108,12 @@
           shadow="never"
         >
           <div class="knowledge-page__item-heading">
-            <h2>{{ item.name }}</h2>
+            <h2>
+              <RouterLink
+                class="knowledge-page__detail-link"
+                :to="{ name: 'knowledge-base-detail', params: { id: item.id }, query: { creator } }"
+              >{{ item.name }}</RouterLink>
+            </h2>
             <el-tag type="info" size="small">文档知识库</el-tag>
           </div>
           <p class="knowledge-page__description">
@@ -164,7 +173,10 @@
 </template>
 
 <script setup lang="ts">
+import type { KnowledgeBaseCreator } from "../../types/knowledge-bases";
 import { computed, ref, watch } from "vue";
+import { RouterLink, useRoute, useRouter } from "vue-router";
+import { ElMessage } from "element-plus";
 import AppPageHeader from "../../components/layout/AppPageHeader.vue";
 import CreateKnowledgeBaseDialog from "./components/CreateKnowledgeBaseDialog.vue";
 import KnowledgeOperationFlow from "./components/KnowledgeOperationFlow.vue";
@@ -172,6 +184,14 @@ import { errorMessage } from "../../api/client";
 import { useKnowledgeBases } from "../../hooks/useKnowledgeBases";
 import { useSession } from "../../hooks/useSession";
 
+const route = useRoute();
+const router = useRouter();
+/** 规范化当前地址中的创建者筛选，排除多值和未知值。@returns 合法单值筛选，缺省或非法时返回 all。 */
+const routeCreator = computed<KnowledgeBaseCreator>(() =>
+  route.query.creator === "mine" || route.query.creator === "others"
+    ? route.query.creator
+    : "all",
+);
 const {
   account,
   accountQuery,
@@ -192,6 +212,26 @@ const dialogScope = computed(() =>
     ? `${account.value.user.id}:${account.value.tenant.id}:${creator.value}`
     : "no-verified-account",
 );
+
+/** 同步地址中的合法单值筛选；初次进入、刷新与前后退均以当前地址为准。@param value 规范化筛选。 */
+function restoreCreator(value: KnowledgeBaseCreator): void {
+  if (creator.value !== value) creator.value = value;
+}
+
+/** 将用户筛选写入固定列表路由，仅替换 creator 并保留其他列表参数；失败恢复地址对应的筛选并显示提示。@returns 导航结束，不向事件处理器抛错。 */
+async function syncCreatorQuery(): Promise<void> {
+  if (route.name !== "knowledge-bases" || route.query.creator === creator.value) return;
+  const selected = creator.value;
+  try {
+    await router.replace({ name: "knowledge-bases", query: { ...route.query, creator: selected } });
+  } catch {
+    if (route.name !== "knowledge-bases" || creator.value !== selected) return;
+    restoreCreator(routeCreator.value);
+    ElMessage.error("筛选地址更新失败，请重试。");
+  }
+}
+
+watch(routeCreator, restoreCreator, { immediate: true, flush: "sync" });
 
 /** 打开新草稿；清理旧提示但不解除数据层未确认写入保护。 */
 function openCreateDialog(): void {
@@ -234,16 +274,18 @@ watch(
   min-width: 0;
   overflow-wrap: anywhere;
 
+  & :deep(.app-page-header) {
+    flex-wrap: wrap;
+    align-items: center;
+  }
+  & :deep(.app-page-header__actions) {
+    flex-shrink: 1;
+    min-width: 0;
+    max-width: 100%;
+  }
   &__notice,
-  &__toolbar,
   &__permission {
     margin-bottom: 12px;
-  }
-  &__toolbar {
-    display: flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 12px;
   }
   &__actions {
     display: flex;
@@ -253,6 +295,12 @@ watch(
   }
   &__actions .el-select {
     width: 154px;
+  }
+  &__creator {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 8px;
   }
   &__actions .el-button + .el-button {
     margin-left: 0;
@@ -300,6 +348,15 @@ watch(
     color: var(--el-text-color-primary);
     font-size: 16px;
   }
+  &__detail-link {
+    color: var(--el-color-primary);
+    overflow-wrap: anywhere;
+
+    &:focus-visible {
+      outline: 2px solid var(--el-color-primary);
+      outline-offset: 3px;
+    }
+  }
   &__description {
     margin: 10px 0;
     white-space: pre-wrap;
@@ -335,6 +392,13 @@ watch(
   &__explanation {
     margin-top: 16px;
     line-height: 1.7;
+
+    & :deep(.el-collapse-item__header),
+    & :deep(.el-collapse-item__content) {
+      box-sizing: border-box;
+      padding-left: 16px;
+      padding-right: 16px;
+    }
   }
   & :deep(.el-card__body) {
     padding: 16px;
@@ -349,10 +413,7 @@ watch(
   @media (max-width: 767px) {
     & :deep(.app-page-header) {
       flex-direction: column;
-    }
-    &__toolbar {
       align-items: flex-start;
-      flex-direction: column;
     }
     &__metadata {
       grid-template-columns: minmax(0, 1fr);

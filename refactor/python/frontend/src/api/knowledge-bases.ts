@@ -1,5 +1,5 @@
 import { ApiError, isRecord, requestJson } from './client';
-import type { CreateKnowledgeBaseInput, KnowledgeBaseCreator, KnowledgeBaseView } from '../types/knowledge-bases';
+import type { CreateKnowledgeBaseInput, KnowledgeBaseCreator, KnowledgeBaseDetailView, KnowledgeBaseView } from '../types/knowledge-bases';
 
 /** 检查非负安全整数，避免错误计数或非有限数字进入界面。@param value 未可信字段。@returns 是否有效计数。 */
 function isCount(value: unknown): value is number {
@@ -79,4 +79,58 @@ export async function createKnowledgeBase(input: CreateKnowledgeBaseInput, signa
         if (!isRecord(value) || value.success !== true || !isKnowledgeBase(value.data)) throw contractFailure();
         return value.data;
     } catch (error) { throw knowledgeBaseFailure(error, true); }
+}
+
+/** 核对配置的完整键和冻结值，拒绝带秘密或超出当前子集的扩展。@param value 未可信配置。@param expected 完整安全配置。@returns 是否精确符合公开子集。 */
+function matchesDetailConfig(value: unknown, expected: Record<string, unknown>): boolean {
+    if (!isRecord(value) || Object.keys(value).length !== Object.keys(expected).length) return false;
+    /** 检查每个必需配置键的安全值。@param key 配置键。@returns 是否存在且等于冻结值。 */
+    return Object.keys(expected).every(key => Object.hasOwn(value, key) && value[key] === expected[key]);
+}
+/** 校验详情独立的配置子集和统计关系，不收紧旧列表或创建适配。@param value 未可信详情。@param id 请求原始标识。@returns 是否为安全且归属该资源的详情。 */
+function isKnowledgeBaseDetail(value: unknown, id: string): value is KnowledgeBaseDetailView {
+    if (!isKnowledgeBase(value) || value.id !== id || value.processing_count > value.knowledge_count
+        || value.is_processing !== (value.processing_count > 0)) return false;
+    const providers = ['', 'local', 'minio', 'cos', 'tos', 's3', 'oss', 'ks3', 'obs'];
+    return value.created_at.endsWith('Z') && value.updated_at.endsWith('Z')
+        && (value.pinned_at === null || value.pinned_at.endsWith('Z'))
+        && !('vector_store_id' in value) && (!('creator_name' in value) || !!value.creator_name)
+        && matchesDetailConfig(value.chunking_config, { chunk_size: 0, chunk_overlap: 0, separators: null })
+        && matchesDetailConfig(value.image_processing_config, { model_id: '' })
+        && matchesDetailConfig(value.vlm_config, { enabled: false, model_id: '', model_name: '', base_url: '', api_key: '', interface_type: '' })
+        && matchesDetailConfig(value.asr_config, { enabled: false, model_id: '', language: '' })
+        && providers.includes(value.storage_config.provider)
+        && matchesDetailConfig(value.storage_config, { secret_id: '', secret_key: '', region: '', bucket_name: '',
+            app_id: '', path_prefix: '', provider: value.storage_config.provider })
+        && (value.storage_provider_config === null || (providers.includes(value.storage_provider_config.provider)
+            && matchesDetailConfig(value.storage_provider_config, { provider: value.storage_provider_config.provider })))
+        && matchesDetailConfig(value.indexing_strategy, { vector_enabled: true, keyword_enabled: true, wiki_enabled: false, graph_enabled: false })
+        && matchesDetailConfig(value.capabilities, { vector: true, keyword: true, wiki: false, graph: false, faq: false });
+}
+/** 转换详情读取错误并保留诊断属性；不展示原始服务器消息、容量或创建指导。@param error 捕获错误。@returns 安全的详情读取错误。 */
+function detailFailure(error: unknown): ApiError {
+    if (!(error instanceof ApiError)) return new ApiError('知识库详情读取失败，请稍后重试。', 0, 0, 'network');
+    let message = '知识库详情读取失败，请稍后重试。';
+    if (error.kind === 'contract') message = '知识库详情响应不符合约定，请重试读取。';
+    else if (error.kind === 'cancelled') message = '知识库详情读取已取消。';
+    else if (error.kind === 'network' || error.kind === 'timeout') message = '无法读取知识库详情，请检查网络后重试。';
+    else if (error.status === 404 && error.code === 1003) message = '知识库不存在或当前空间不可访问';
+    else if (error.status === 400 && error.code === 1010) message = '读取认证信息不符合要求，请重新登录后重试。';
+    else if (error.status === 400) message = '知识库地址或读取参数不正确，请返回列表重新进入。';
+    else if (error.status === 401) message = '会话已失效，请重新登录后读取知识库详情。';
+    else if (error.status === 403) message = '当前账户或空间没有读取权限，请刷新账户或联系维护者。';
+    return new ApiError(message, error.status, error.code, error.kind);
+}
+/** 独立读取真实详情，只接受 HTTP 200 和严格安全单对象；失败抛读取专属错误，取消由共享客户端清理。@param id 不裁剪或转换的完整 UUID。@param signal 可选取消信号。@returns 经资源、配置和统计校验的详情；租户由 Hook 再核对。 */
+export async function fetchKnowledgeBaseDetail(id: string, signal?: AbortSignal): Promise<KnowledgeBaseDetailView> {
+    try {
+        if (id.length !== 36 || !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)) {
+            throw new ApiError('知识库地址不正确。', 400, 1000);
+        }
+        const value = await requestJson(`/api/v1/knowledge-bases/${encodeURIComponent(id)}`, { authenticated: true, signal }, 200);
+        if (!isRecord(value) || value.success !== true || !isKnowledgeBaseDetail(value.data, id)) {
+            throw new ApiError('知识库详情响应不符合约定。', 0, 0, 'contract');
+        }
+        return value.data;
+    } catch (error) { throw detailFailure(error); }
 }

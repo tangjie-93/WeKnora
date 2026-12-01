@@ -162,6 +162,7 @@ for (const outcome of ['malformed201', '202', 'network']) {
         assert.equal(hook.needsVerification.value, true);
         for (phase of ['503', '202', 'malformed', 'other-tenant']) { await hook.retryList(); assert.equal(hook.needsVerification.value, true); assert.equal(await hook.submit(input), false); }
         phase = 'valid'; await hook.retryList(); assert.equal(hook.needsVerification.value, false); assert.equal(hook.items.value.length, 1); assert.equal(posts, 1);
+        assert.equal(hook.submitError.value, '');
     });
 }
 test('single synchronous submission; confirmed201 plus refresh503 is saved, not failed create', async () => {

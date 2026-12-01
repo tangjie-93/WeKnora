@@ -1,6 +1,7 @@
 import type { ComputedRef, Ref } from 'vue';
 import type { UseQueryReturnType } from '@tanstack/vue-query';
 import type { CurrentAccountView } from './auth';
+import type { ApiError } from '../api/client';
 
 export type KnowledgeBaseCreator = 'all' | 'mine' | 'others';
 export interface CreateKnowledgeBaseInput {
@@ -115,3 +116,39 @@ export interface CreateKnowledgeBaseDialogProps {
     submit: (input: CreateKnowledgeBaseInput) => Promise<boolean>;
 }
 export interface CreateKnowledgeBaseDialogEmits { 'update:modelValue': [value: boolean] }
+
+/** 详情字段有意复用公开投影，读取与富化语义独立于列表。 */
+export interface KnowledgeBaseDetailView extends KnowledgeBaseView {}
+export type KnowledgeBaseDetailQueryKey = readonly ['knowledge-bases', 'detail', number, string, number, string];
+export interface KnowledgeBaseDetailOwnership {
+    epoch: number;
+    userID: string;
+    tenantID: number;
+    resourceID: string;
+    contextGeneration: number;
+    requestGeneration: number;
+}
+export interface KnowledgeBaseDetailResult {
+    owner: KnowledgeBaseDetailOwnership;
+    data: KnowledgeBaseDetailView;
+}
+export type KnowledgeBaseDetailStatus = 'idle' | 'loading' | 'success' | 'not-found' | 'error';
+export interface UseKnowledgeBaseDetailOptions { resourceID: ComputedRef<string> }
+export interface UseKnowledgeBaseDetailReturn {
+    account: CurrentAccountView['account'];
+    accountQuery: CurrentAccountView['query'];
+    detail: ComputedRef<KnowledgeBaseDetailView | undefined>;
+    status: ComputedRef<KnowledgeBaseDetailStatus>;
+    error: ComputedRef<ApiError | undefined>;
+    isRetrying: Readonly<Ref<boolean>>;
+    retry: () => Promise<void>;
+}
+export interface KnowledgeBaseDetailContentProps { detail: KnowledgeBaseDetailView }
+/** 重试只持有身份代际和尝试标识，不复制服务端状态。 */
+export interface KnowledgeBaseDetailRetryAttempt {
+    owner: KnowledgeBaseDetailOwnership;
+    token: symbol;
+    ready: boolean;
+    started: boolean;
+}
+export type KnowledgeBaseDetailContext = readonly [KnowledgeBaseDetailQueryKey, boolean];

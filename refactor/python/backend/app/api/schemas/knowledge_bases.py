@@ -243,3 +243,19 @@ def project_knowledge_base(row: dict, metadata: dict | None = None) -> dict:
     if metadata:
         result.update(metadata)
     return result
+
+
+def project_knowledge_base_detail(row: dict, metadata: dict) -> dict:
+    """Allow only real counts, personal state and creator name into the safe projection."""
+    allowed = ("knowledge_count", "chunk_count", "processing_count", "share_count",
+               "is_processing", "is_pinned", "pinned_at", "creator_name")
+    selected = {key: value for key, value in metadata.items() if key in allowed}
+    for key in ("knowledge_count", "chunk_count", "processing_count", "share_count"):
+        value = selected.get(key)
+        if type(value) is not int or not 0 <= value <= 2 ** 53 - 1:
+            raise storage_failure()
+    if (type(selected.get("is_processing")) is not bool or
+            selected["is_processing"] != (selected["processing_count"] > 0) or
+            type(selected.get("is_pinned")) is not bool):
+        raise storage_failure()
+    return project_knowledge_base(row, selected)

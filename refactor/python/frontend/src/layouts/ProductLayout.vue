@@ -12,10 +12,6 @@
                     <span class="product-layout__menu-icon" aria-hidden="true">M</span>
                     <span>模型管理</span>
                 </el-menu-item>
-                <el-menu-item index="/account">
-                    <span class="product-layout__menu-icon" aria-hidden="true">⌂</span>
-                    <span>账户与空间</span>
-                </el-menu-item>
                 <el-menu-item index="/workbench/health">
                     <span class="product-layout__menu-icon" aria-hidden="true">◈</span>
                     <span>服务检测</span>
@@ -34,8 +30,7 @@
                     <span>{{ headerTitle }}</span>
                 </div>
                 <div class="product-layout__header-actions">
-                    <el-text truncated>{{ account?.user.username || '正在确认账户' }}</el-text>
-                    <el-button plain size="small" :loading="isLoggingOut" @click="signOut">退出登录</el-button>
+                    <UserAccountMenu />
                 </div>
             </el-header>
             <el-main id="product-content" class="product-layout__main" tabindex="-1">
@@ -58,17 +53,16 @@ import { computed, ref } from 'vue';
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router';
 import AppBrand from '../components/layout/AppBrand.vue';
 import AppContent from '../components/layout/AppContent.vue';
-import { useCurrentAccount, useSession } from '../hooks/useSession';
+import UserAccountMenu from '../components/layout/UserAccountMenu.vue';
+import { useSession } from '../hooks/useSession';
 
 const route = useRoute();
 const router = useRouter();
-const { account } = useCurrentAccount();
 const { signOut, isLoggingOut } = useSession();
 const isMenuOpen = ref(false);
 const navigationItems = [
     { path: '/knowledge-bases', label: '知识库' },
     { path: '/models', label: '模型管理' },
-    { path: '/account', label: '账户与空间' },
     { path: '/workbench/health', label: '服务检测' },
     { path: '/workbench/progress', label: '开发进度' },
 ];

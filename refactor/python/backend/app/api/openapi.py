@@ -17,6 +17,8 @@ from app.domain.knowledge_bases import KNOWLEDGE_BASE_CREATE_PATH
 
 AUTH = "/api/v1/auth"
 KNOWLEDGE = "/api/v1/knowledge-bases"
+KNOWLEDGE_DETAIL = f"{KNOWLEDGE}/{{id}}"
+DETAIL_ID_PATTERN = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
 DATE = "2026-01-01T00:00:00Z"
 ACCESS_TOKEN = "EXAMPLE_ACCESS_TOKEN_NOT_VALID"
 REFRESH_TOKEN = "EXAMPLE_REFRESH_TOKEN_NOT_VALID"
@@ -271,7 +273,47 @@ def _build_response_schemas() -> dict[str, Any]:
             "status": _field("string", "存活状态。", const="ok"),
         }),
     })
+    schemas.update(_build_detail_schemas(schemas))
     return schemas
+
+
+def _build_detail_schemas(schemas: dict[str, Any]) -> dict[str, Any]:
+    """Describe the independent detail projection without changing existing components."""
+    detail = deepcopy(schemas["KnowledgeBaseListed"])
+    detail["description"] = (
+        "独立读取且已授权的单资源详情，不从列表截取；公开字段集合有意与列表相同。"
+        "仅当前空间未删除、非临时的文档知识库，空模型和受支持配置子集。"
+        "限定单资源、当前空间及当前用户富化统计、置顶和真实创建者名；聚合失败不伪造零值。"
+    )
+    properties = detail["properties"]
+    properties["id"].update(description="完整带连字符 UUID 文本，按请求原文本精确查询。",
+                            pattern=DETAIL_ID_PATTERN)
+    for key, label in (("knowledge_count", "未删除文档数"), ("chunk_count", "未删除分块数"),
+                       ("processing_count", "处理中或待处理的未删除文档数"),
+                       ("share_count", "当前空间有效分享数")):
+        properties[key].update(description=f"当前授权单资源的真实聚合{label}，非负安全整数。",
+                               minimum=0, maximum=9007199254740991)
+    properties["is_processing"]["description"] = "严格等于 processing_count > 0。"
+    properties["is_pinned"]["description"] = "当前用户在当前空间是否置顶此资源；只读，不开放置顶写入。"
+    properties["pinned_at"]["description"] = "当前用户在当前空间的真实置顶时间，UTC RFC3339 或 null。"
+    properties["creator_name"].update(description="仅真实非空创建者名称时存在；否则省略。", minLength=1)
+    properties["storage_backend_id"].update(description="仅真实非空存储后端绑定时存在；否则省略。", minLength=1)
+    properties["vector_store_id"]["description"] = (
+        "沿用公开字段集合的可选字段；当前成功子集拒绝非空绑定，实际不输出，不伪造实例名。")
+    error = deepcopy(schemas["Error"])
+    error["description"] = "详情业务错误；与框架 405 的 detail 结构不同，不回显输入、秘密或内部异常。"
+    error["properties"]["error"]["properties"]["code"].update(
+        description="详情业务码：1000 请求、1001 未认证、1002 无权限、1003 资源不可见、"
+        "1007 内部或存储、1008 不可用、1010 认证头参数。",
+        enum=[1000, 1001, 1002, 1003, 1007, 1008, 1010])
+    return {
+        "KnowledgeBaseDetail": detail,
+        "KnowledgeDetailSuccess": _object("详情成功，data 为单对象，不是列表、null 或空对象。", {
+            "success": _field("boolean", "读取成功。", const=True),
+            "data": _ref("KnowledgeBaseDetail", "独立授权读取并富化的完整详情。"),
+        }),
+        "KnowledgeDetailError": error,
+    }
 
 
 def _build_examples() -> dict[str, Any]:
@@ -307,6 +349,8 @@ def _build_examples() -> dict[str, Any]:
     listed.update(creator_name="docs-user", knowledge_count=2, chunk_count=4, processing_count=1,
                   is_processing=True, share_count=1, is_pinned=True, pinned_at=DATE,
                   storage_backend_id="docs-storage-backend-id")
+    detail = deepcopy(listed)
+    detail.update(id="00000000-0000-4000-8000-000000000001", name="虚构只读详情示例知识库")
     return {
         "RegisterSuccess": {"success": True, "message": "Registration successful", "user": user},
         "LoginSuccess": {"success": True, "message": "Login successful", "user": deepcopy(user),
@@ -322,6 +366,7 @@ def _build_examples() -> dict[str, Any]:
         "LogoutSuccess": {"success": True, "message": "Logout successful"},
         "KnowledgeCreateSuccess": {"success": True, "data": kb},
         "KnowledgeListSuccess": {"success": True, "data": [listed]},
+        "KnowledgeDetailSuccess": {"success": True, "data": detail},
         "HealthSuccess": {"status": "ok"},
     }
 
@@ -419,7 +464,109 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
         "name": "虚构示例知识库", "description": "仅文档示例", "type": "document",
         "embedding_model_id": "", "summary_model_id": ""}
     _add_error_metadata(operations)
+    operations[KNOWLEDGE_DETAIL, "get"] = _build_detail_operation(tenant, no_store, examples)
     return operations
+
+
+def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
+                            examples: dict[str, Any]) -> dict[str, Any]:
+    """Keep detail errors separate from list capacity and create-only validation."""
+    responses = {"200": {
+        "description": "授权单资源读取成功；不存在不是 null、空对象或空列表。",
+        "headers": deepcopy(no_store), "content": {"application/json": {
+            "schema": _ref("KnowledgeDetailSuccess"),
+            "examples": {"success": {"summary": "完整虚构详情；非零统计、个人置顶，无秘密",
+                                     "value": examples["KnowledgeDetailSuccess"]}},
+        }},
+    }}
+    errors = {
+        "400": ("非法标识、任何查询项或框架参数验证为 1000；认证头格式错误保留 1010。", {
+            "invalidID": (1000, "Invalid knowledge base ID"),
+            "unsupportedQuery": (1000, "Unsupported knowledge base query parameters"),
+            "invalidRequest": (1000, "Invalid knowledge base request"),
+            "tokenTooLong": (1010, "Authentication token is too long"),
+            "invalidTenant": (1010, "X-Tenant-ID must be a positive integer"),
+        }),
+        "401": ("访问令牌缺失、无效、过期或已撤销。", {
+            "invalidToken": (1001, "Invalid or expired authentication token"),
+        }),
+        "403": ("与具体资源存在性无关的当前用户、空间、成员不可用或空间核对失败。", {
+            "membershipUnavailable": (1002, "Current workspace or membership is unavailable"),
+            "workspaceMismatch": (1002, "Current workspace does not match authentication"),
+        }),
+        "404": ("有效身份下跨空间、缺失、已删除、临时资源统一此状态及消息，隐藏存在性。", {
+            "notFound": (1003, "knowledge base not found"),
+        }),
+        "500": ("损坏数据、查询或聚合失败及未预期异常；不返回内部细节。", {
+            "storage": (1007, "Knowledge base storage failure"),
+            "internal": (1007, "Internal knowledge base failure"),
+        }),
+        "503": ("数据库忙、锁、缺基线、配置缺失或合法超子集配置；损坏类型为 500。", {
+            "unavailable": (1008, "Knowledge base service unavailable"),
+            "unsupportedConfiguration": (1008, "Knowledge base configuration is outside supported scope"),
+        }),
+    }
+    for status, (description, cases) in errors.items():
+        response = _error_response(description, cases)
+        response["content"]["application/json"]["schema"] = _ref("KnowledgeDetailError")
+        responses[status] = response
+    responses["405"] = {
+        "description": "普通单段详情仅注册 GET，其他方法（含 HEAD/OPTIONS）返回框架式错误，无业务码。"
+        "精确 /api/v1/knowledge-bases/create 是保留创建路径，其全部非 POST 方法改为 Allow: POST；"
+        "该保留路径不是详情读取操作，不因动态路由或 UUID 校验而接管。",
+        "headers": {**deepcopy(no_store), "Allow": {
+            "description": "普通详情错误方法精确为 GET；精确保留 /create 的非 POST 方法精确为 POST。",
+            "schema": {"type": "string", "const": "GET"}, "example": "GET",
+        }},
+        "content": {"application/json": {
+            "schema": _object("框架方法拒绝，不含 success/error 或业务码。", {
+                "detail": _field("string", "固定框架消息。", const="Method Not Allowed"),
+            }), "example": {"detail": "Method Not Allowed"},
+        }},
+    }
+    return {
+        "tags": ["知识库管理"], "summary": "获取知识库只读详情",
+        "description": (
+            "独立授权读取当前空间未删除、非临时的文档知识库；owner/admin/contributor/viewer 均可读，"
+            "不要求当前用户是创建者，不以系统管理员身份绕过成员检查。访问令牌、撤销、用户、空间、"
+            "有效成员及单资源读取共用单连接只读事务，以可信 tenant_id 与请求原标识限定查询。"
+            "Authorization: Bearer <access> 须恰好两段，方案名大小写不敏感；令牌最多 4096 个 UTF-8 字节，"
+            "只接受真实有效访问令牌，不接受接口密钥；Authorize 只输入令牌，不手写 Bearer 前缀。"
+            "先提取 Bearer/空间头，再拒绝查询并校验标识；非法格式在未认证时不承诺错误优先级，"
+            "无效令牌不会触发资源读取。拒绝全部解析出的查询项，包括 creator/agent_id/"
+            "agent_source_tenant_id、重复项和空值；单独空查询标记可视为无参数。"
+            "无请求正文合同，客户端不发送正文；后端不读取或缓冲正文，附带正文不参与语义。"
+            "精确小写解码路径 /api/v1/knowledge-bases/create 为保留路径，全部非 POST 方法"
+            "（含 GET/HEAD/OPTIONS/PUT/PATCH/DELETE/TRACE 及扩展方法）在鉴权、查询、标识验证、"
+            "正文读取与下游路由前统一 405 {detail:\"Method Not Allowed\"}、精确 Allow: POST 及 no-store。"
+            "POST /create 保持既有创建合同；不增加保留路径 GET/HEAD/OPTIONS 或全方法占位操作。"
+            "其他单段详情错误方法为 405、Allow: GET（含 HEAD/OPTIONS，不自动支持 HEAD）；"
+            "普通非法标识（如 /not-a-uuid、/CREATE）的 GET 仍为 400/1000，无凭据可先 401，"
+            "不是方法错误。HEAD 无响应正文遵循服务端协议层规则。"
+            "尾斜杠和嵌套未注册路径保留框架 404 {detail:\"Not Found\"}，不是业务资源 404，"
+            "不改变 redirect_slashes=false。所有详情成功和错误均 Cache-Control: no-store。"
+            "跨空间、缺失、删除和临时资源统一 404/1003 knowledge base not found，不全局探测存在性；"
+            "这是与原版存在但未授权时可返回 403/1002 的明确差异。"
+            "本轮排除组织共享、共享智能体、接口密钥、模型绑定、上传、编辑删除和问答，不声称完整兼容。"
+            "公开字段集合有意等同当前列表，但不是列表缓存；仅当前已授权单资源复用限定聚合，"
+            "最多既有 5 批查询，真实富化文档/分块/处理中/分享数量、当前用户置顶及可得创建者名。"
+            "此列表式富化是相对原版详情的局部扩展；失败不以零值降级，不作列表容量探测。"
+            "空模型、固定禁用配置及 null 扩展组成当前成功子集，profile_config 仅响应常量，"
+            "不查询画像列或模型秘密，不外呼。秘密兼容字段必须为空；合法非空秘密或其他超子集配置为 503，"
+            "损坏类型为 500，不序列化原值。能力/索引标记不表示模型或引擎可用。"
+            "不新增详情正文限额或读取限流，原创建、认证和模型限制不变。"
+        ),
+        "security": [{"BearerAuth": []}],
+        "parameters": [{
+            "name": "id", "in": "path", "required": True,
+            "description": "单路径段完整带连字符 UUID 文本；明确比原版一般字符串标识更窄。"
+            "不裁剪、不转换大小写，按原文本精确查询；不匹配返回 400/1000 Invalid knowledge base ID。"
+            "精确小写 create 是保留路径，不是资源标识。",
+            "schema": {"type": "string", "pattern": DETAIL_ID_PATTERN},
+            "example": examples["KnowledgeDetailSuccess"]["data"]["id"],
+        }, deepcopy(tenant)],
+        "responses": responses,
+    }
 
 
 def _add_error_metadata(operations: dict[tuple[str, str], dict[str, Any]]) -> None:
@@ -517,7 +664,7 @@ def build_openapi(application: FastAPI) -> dict[str, Any]:
         external_docs=application.openapi_external_docs,
     ))
     overview = (
-        "当前仅提供账户与认证、当前空间的空文档知识库创建与列表，以及 HTTP 存活检查，共八个操作。"
+        "当前仅提供账户与认证、当前空间的空文档知识库创建与列表、知识库只读详情，以及 HTTP 存活检查，共九个操作。"
         "不提供文档上传、模型调用、检索、空间切换或依赖就绪检查；兼容配置与能力标记不代表引擎已就绪。\n\n"
         "所有示例均为固定虚构数据；示例令牌不可用，秘密字段为空。Authorize 只输入令牌，不手写 Bearer 前缀。"
         "认证和知识库成功及失败均有 Cache-Control: no-store，认证 429 另有 Retry-After: 60。"

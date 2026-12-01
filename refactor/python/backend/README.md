@@ -8,6 +8,57 @@ run_mode: auto
 
 # `Python` 后端：账户、个人空间与辅助诊断
 
+## 知识库只读详情（`2026-11-29`，冻结设计说明／待合并核对）
+
+本节元信息如下；文件顶部元信息及下方审核／失败记录保留为历史，不代表本需求状态。
+
+```yaml
+task_id: WEKNORA-KNOWLEDGE-BASE-DETAIL-20261129
+stage: TASK-03
+author: 开发工程师
+date: 2026-11-29
+run_mode: auto
+```
+
+### 1. 接口与授权合同
+
+本节依据正式[技术方案](../../artifacts/weknora-knowledge-base-detail/02-design/tech-design.md)第 `3` 节及[执行计划](../../artifacts/weknora-knowledge-base-detail/02-design/execution-plan.md)的 `PT-05` 独立编写，不假称已核对其他并行任务的完整实现。协调者须在合并后逐条核对处理器、投影和文档；本文未运行测试、构建、服务或浏览器，本需求运行验证为 `not-run`，旧任务通过数不能代替。
+
+- 仅新增 `GET /api/v1/knowledge-bases/{id}`，成功仅 `200 {success:true,data:KnowledgeBaseDetailView}` 单对象，响应 `Cache-Control: no-store`；不是列表筛选或缓存截取。旧列表与 `POST /api/v1/knowledge-bases/create` 合同不变。
+- 标识只接受完整带连字符的 `UUID` 文本，不裁剪、不转换大小写，按原文本匹配，比原版一般字符串更窄。拒绝全部解析出的查询项，包括 `creator/agent_id/agent_source_tenant_id`、重复和空值参数；无请求正文合同，不读取或缓冲详情正文。前端地址中的 `creator` 仅用于导航，不发送给详情接口。
+- 复用访问令牌真实校验、撤销记录、用户、空间和有效成员；`owner/admin/contributor/viewer` 含非创建者均可读本空间可见资源。`X-Tenant-ID` 仅核对可信空间，不是空间选择器；授权与读取共用单连接只读事务。
+- 以可信 `tenant_id`、原标识、`deleted_at IS NULL`、`is_temporary=0` 参数化查询；跨空间、删除、临时及缺失统一 `404/1003 knowledge base not found`，不先全局探测存在。原版有组织／共享智能体授权，存在但未授权可为 `403/1002`，并非一律隐藏；本地合并 `404` 是安全子集的有意差异，不是共享或接口密钥完整兼容。
+
+### 2. 真实富化与安全投影
+
+详情公开字段集合有意等同当前列表视图，但必须独立读取。仅针对已授权单资源复用 `load_list_metadata(connection,tenant_id,user_id,[row])`，至多既有 `5` 批聚合，返回真实文档／分块／处理中／分享计数、当前用户置顶及可获得的创建者名；聚合失败安全失败，不以零值掩盖。相较原版详情，这是明确的列表式局部富化扩展，不证明共享能力开放。详情不作列表 `100` 条容量探测，旧列表限制保持。
+
+`project_knowledge_base_detail(row,metadata)` 只允许统计／个人状态／创建者名元数据进入既有安全投影。支持 `document`、空 `embedding_model_id/summary_model_id`、合法默认配置及规定可空扩展；历史描述／创建者 `NULL` 投影为 `""`，不回写。时间来自真实记录，为 `UTC RFC3339`；`profile_config=null` 仅为响应常量，不查询前缀中不存在的画像列。非空向量实例或其他合法超子集配置返回 `503/1008`，不清空旧配置假装兼容。
+
+`vlm_config.api_key`、`storage_config.secret_id/secret_key` 必须为 `""`，原值不序列化；损坏结构／类型为 `500/1007`，合法非空秘密或合法扩展为 `503/1008`。不读取模型实体／秘密参数或租户存储凭据，不解密、不外呼。`capabilities.vector/keyword=true` 是配置边界，引擎 `vector_store_source/status=unavailable/unavailable`，不表示模型、上传、检索或问答就绪。
+
+### 3. 错误及修订后的方法屏障
+
+| 场景 | 冻结结果 |
+| --- | --- |
+| 坏标识／额外查询／请求参数验证 | `400/1000`，分别为 `Invalid knowledge base ID`、`Unsupported knowledge base query parameters`、`Invalid knowledge base request` |
+| 合法 `Bearer` 中令牌部分超过 `4096 UTF-8` 字节／非法空间头 | 保留 `400/1010`，不回显凭据 |
+| 缺失、无效、过期或撤销访问令牌 | `401/1001` |
+| 无有效成员／空间，或空间头不匹配 | 与资源无关的 `403/1002`，不替代资源合并 `404` |
+| 当前身份下资源不可见 | 固定 `404/1003 knowledge base not found` |
+| 数据损坏、查询／聚合失败、未预期异常 | 安全 `500/1007`；无路径、查询、正文、令牌或底层异常 |
+| 忙锁、缺基线／配置或合法超子集 | 安全 `503/1008`；不显示为空知识库 |
+
+精确解码路径 `/api/v1/knowledge-bases/create` 为保留路径，全部非 `POST` 方法（含 `GET/HEAD/OPTIONS` 与扩展方法）必须由现有 `KnowledgeBaseBodyLimitMiddleware.__call__` 在下游路由、鉴权、查询校验和正文读取前直接返回 `405 {detail:"Method Not Allowed"}`、精确 `Allow: POST`、`no-store`；不调用 `receive` 或下游。不能靠静态路由注册顺序保护。`HEAD` 的协议正文规则沿用服务端，不新增读取成功合同。
+
+普通单段详情错误方法（含 `HEAD/OPTIONS/POST`）为框架式 `405/detail`、`Allow: GET`、`no-store`；非保留坏标识的 `GET` 仍为详情校验 `400/1000`（缺凭据可先 `401`），不是 `405`。尾斜杠／嵌套路径保持框架 `404`，不是业务 `404/1003`；不重定向、不粗糙匹配前缀。旧 `/create` 的 `POST` 仍为原 `1 MiB/400` 流式限制，认证 `8 KiB`、模型 `16 KiB` 不变，详情不新增限流桶。
+
+### 4. 交付与体验边界
+
+无数据库写入／审计、迁移／清单／依赖变更或用户旧库升级；不新增模型绑定、上传、编辑、删除、问答、组织／智能体共享或接口密钥。旧模型凭据独立人工门禁、真实连通和其他任务状态均不由本需求批准。
+
+仅在协调者明确提供的自有演示地址按[前端说明](../frontend/README.md)操作；未提供则 `blocked/待提供`，不猜测地址或运行会停止未知进程的启动器。独立验证须由验证阶段使用自有临时库／合成数据、空闲端口、后端 `--no-proxy-headers`、前端私有空 `envDir` 且不调用工程 `loadEnv` 的配置；不读 `.env*`、用户库或真实秘密。函数链与原理见[本任务学习指南](../../artifacts/weknora-knowledge-base-detail/03-code/learning-guide.md)（正文由本工作者返回，待主线程机械落盘）。必要门禁及讲解后暂停，等待用户明确继续；下方“当前／本轮”仅属各历史任务。
+
 ## 模型凭据部署增量（`2026-11-27`，实现说明，非测试结论）
 
 本增量扩展五厂商与可选密钥；下方“无凭据”结论保留为对应历史任务的快照。安装使用正式生成的 `uv.lock`，运行依赖固定为 `httpx==0.28.1`、`httpcore==1.0.9`，加密使用 `cryptography>=44,<47`。当前只做静态检查，未运行本轮测试、真实厂商请求或受控 `TLS/最终 dial` 验证，不宣称已有 `SNI` 实证；独立安全验证通过前不能据此上线。

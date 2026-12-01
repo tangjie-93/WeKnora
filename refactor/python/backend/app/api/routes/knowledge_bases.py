@@ -1,4 +1,4 @@
-"""The two frozen knowledge-base routes and safe exact-path error dispatch."""
+"""Knowledge-base create, list and detail routes with narrow safe error dispatch."""
 
 import logging
 
@@ -12,9 +12,12 @@ from app.api.schemas.knowledge_bases import CreateKnowledgeBaseRequest, strict_j
 from app.domain.knowledge_bases import (
     GO_WHITESPACE,
     KNOWLEDGE_BASE_CREATE_PATH,
+    KNOWLEDGE_BASE_DETAIL_PATH,
     KNOWLEDGE_BASE_PATH,
     KnowledgeBaseFailure,
     invalid,
+    is_knowledge_operation_path,
+    validate_knowledge_base_id,
 )
 
 router = APIRouter()
@@ -33,7 +36,7 @@ async def handle_knowledge_failure(request, exc):
 
 
 async def handle_auth_failure(request, exc):
-    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH):
+    if is_knowledge_operation_path(request.url.path):
         if exc.code in (1007, 1008):
             exc = KnowledgeBaseFailure(exc.status, exc.code, "Knowledge base storage failure" if exc.code == 1007
                                        else "Knowledge base service unavailable")
@@ -42,19 +45,19 @@ async def handle_auth_failure(request, exc):
 
 
 async def handle_validation_failure(request, exc):
-    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH):
+    if is_knowledge_operation_path(request.url.path):
         return failure_response(invalid())
     return await auth.handle_validation_failure(request, exc)
 
 
 async def handle_http_failure(request, exc):
-    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH) and exc.status_code == 400:
+    if is_knowledge_operation_path(request.url.path) and exc.status_code == 400:
         return failure_response(invalid())
     return await auth.handle_http_failure(request, exc)
 
 
 async def handle_internal_failure(request, exc):
-    if request.url.path in (KNOWLEDGE_BASE_PATH, KNOWLEDGE_BASE_CREATE_PATH):
+    if is_knowledge_operation_path(request.url.path):
         return await handle_knowledge_failure(
             request, KnowledgeBaseFailure(500, 1007, "Internal knowledge base failure"))
     return await auth.handle_internal_failure(request, exc)
@@ -95,4 +98,15 @@ def list_knowledge_bases(request: Request):
     raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
     creator = query_creator(request)
     data = request.app.state.knowledge_base_service.list(raw, tenant_id, creator)
+    return JSONResponse({"success": True, "data": data}, headers={"Cache-Control": "no-store"})
+
+
+@router.get(KNOWLEDGE_BASE_DETAIL_PATH)
+def get_knowledge_base(request: Request, id: str):
+    """Read a single authorized resource without consuming a request body."""
+    raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
+    if request.query_params.multi_items():
+        raise invalid("Unsupported knowledge base query parameters")
+    validate_knowledge_base_id(id)
+    data = request.app.state.knowledge_base_service.get(raw, tenant_id, id)
     return JSONResponse({"success": True, "data": data}, headers={"Cache-Control": "no-store"})

@@ -2,7 +2,11 @@
 
 from starlette.responses import JSONResponse
 
-from app.domain.knowledge_bases import BODY_LIMIT, KNOWLEDGE_BASE_CREATE_PATH
+from app.domain.knowledge_bases import (
+    BODY_LIMIT,
+    KNOWLEDGE_BASE_CREATE_PATH,
+    is_knowledge_operation_path,
+)
 
 
 class KnowledgeBaseBodyLimitMiddleware:
@@ -10,7 +14,7 @@ class KnowledgeBaseBodyLimitMiddleware:
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] != "http" or scope["path"] != KNOWLEDGE_BASE_CREATE_PATH:
+        if scope["type"] != "http" or not is_knowledge_operation_path(scope["path"]):
             return await self.app(scope, receive, send)
 
         async def no_store_send(message):
@@ -20,7 +24,11 @@ class KnowledgeBaseBodyLimitMiddleware:
                 message["headers"].append((b"cache-control", b"no-store"))
             await send(message)
 
-        if scope["method"] != "POST":
+        if scope["path"] == KNOWLEDGE_BASE_CREATE_PATH and scope["method"] != "POST":
+            response = JSONResponse({"detail": "Method Not Allowed"}, status_code=405,
+                                    headers={"Allow": "POST"})
+            return await response(scope, receive, no_store_send)
+        if scope["path"] != KNOWLEDGE_BASE_CREATE_PATH or scope["method"] != "POST":
             return await self.app(scope, receive, no_store_send)
         chunks = bytearray()
         while True:

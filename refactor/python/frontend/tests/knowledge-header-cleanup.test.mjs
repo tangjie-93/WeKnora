@@ -1,6 +1,7 @@
 // Narrow template/style regression only; no application runtime, backend or browser required.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import ts from 'typescript';
+import { computed, effectScope, reactive, ref, watch } from 'vue';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
 import { compileStyleAsync, compileTemplate, parse } from 'vue/compiler-sfc';
@@ -63,13 +64,49 @@ test('preserves heading, creation, filter, cards, recovery, permissions and expl
     assert.equal((template.match(/class="knowledge-page__notice"/g) || []).length, 1);
 });
 
-test('business script remains byte-identical to the approved pre-cleanup baseline', () => {
-    const script = source.match(/<script\b[\s\S]*?<\/script>/)?.[0];
-    assert.ok(script);
-    // SHA-256 of all 1800 UTF-8 bytes, including script tags, captured before editing.
-    assert.equal(Buffer.byteLength(script), 1800);
-    assert.equal(createHash('sha256').update(script).digest('hex'),
-        '6d521dd8d9a19a5b9fab24f3c3a492e8d684507cf4754c7139a12eda2691e0ee');
+function pageScript() {
+    // Execute the real setup body with controlled boundary imports, not a rewritten implementation.
+    const body = descriptor.scriptSetup.content.replace(/^import .*;\s*$/gm, '');
+    const compiled = ts.transpileModule(body, { compilerOptions: { target:ts.ScriptTarget.ES2022,
+        module:ts.ModuleKind.ES2022 } }).outputText.replace(/^export \{\};?$/m, '');
+    const route = reactive({ name:'knowledge-bases', query:{creator:'mine',keep:'retained'} });
+    const creator=ref('all'), canCreate=ref(true), isSubmitting=ref(false), account=ref({user:{id:'u'},tenant:{id:1}});
+    const calls=[], messages=[]; let cleared=0, reject=false;
+    const scope=effectScope();
+    const evaluate = new Function('computed','ref','watch','useRoute','useRouter','ElMessage',
+        'useKnowledgeBases','useSession',compiled+'; return { creator,routeCreator,restoreCreator,syncCreatorQuery,openCreateDialog,isDialogOpen };');
+    const state=scope.run(()=>evaluate(computed,ref,watch,()=>route,()=>({replace:async target=>{
+        calls.push(target);if(reject)throw Error('controlled navigation failure');route.query=target.query;
+    }}),{error:value=>messages.push(value)},()=>({account,creator,canCreate,isSubmitting,
+        clearDraftState:()=>cleared++,accountQuery:{},listQuery:{},items:ref([]),submit(){},submitError:ref(''),retryList(){}}),()=>({signOut(){},isLoggingOut:ref(false)})));
+    return { ...state,route,canCreate,isSubmitting,account,calls,messages,scope,
+        get cleared(){return cleared;},failNavigation(){reject=true;} };
+}
+
+test('approved creator URL synchronization normalizes arrays, preserves unrelated query and controls destination', async()=>{
+    const page=pageScript();
+    try {
+        assert.equal(page.creator.value,'mine');
+        page.route.query.creator=['mine','others'];assert.equal(page.creator.value,'all');
+        page.route.query.creator='others';assert.equal(page.creator.value,'others');
+        page.creator.value='mine';await page.syncCreatorQuery();
+        assert.deepEqual(page.calls,[{name:'knowledge-bases',query:{creator:'mine',keep:'retained'}}]);
+        await page.syncCreatorQuery();assert.equal(page.calls.length,1);
+        page.route.name='elsewhere';page.creator.value='all';await page.syncCreatorQuery();assert.equal(page.calls.length,1);
+        page.route.name='knowledge-bases';page.failNavigation();page.creator.value='others';await page.syncCreatorQuery();
+        assert.equal(page.creator.value,'mine');assert.equal(page.messages.length,1);
+    } finally {page.scope.stop();}
+});
+
+test('creation permission, submitting guard and identity/filter draft cleanup remain effective',()=>{
+    const page=pageScript();
+    try {
+        page.canCreate.value=false;page.openCreateDialog();assert.equal(page.isDialogOpen.value,false);assert.equal(page.cleared,0);
+        page.canCreate.value=true;page.isSubmitting.value=true;page.openCreateDialog();assert.equal(page.isDialogOpen.value,false);
+        page.isSubmitting.value=false;page.openCreateDialog();assert.equal(page.isDialogOpen.value,true);assert.equal(page.cleared,1);
+        page.isSubmitting.value=true;page.creator.value='others';assert.equal(page.isDialogOpen.value,false);assert.equal(page.cleared,2);
+        page.isSubmitting.value=false;page.openCreateDialog();page.account.value=undefined;assert.equal(page.isDialogOpen.value,false);
+    } finally {page.scope.stop();}
 });
 
 test('scoped Less keeps notice spacing, right-aligned controls and existing mobile wrapping', async () => {

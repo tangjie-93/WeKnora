@@ -1,7 +1,8 @@
 """Isolated docs transport, configuration and business-schema compatibility contracts."""
 
-import ast
 import json
+import subprocess
+from copy import deepcopy
 from pathlib import Path
 
 import pytest
@@ -107,33 +108,41 @@ def test_docs_and_ten_operations_never_access_database_or_secrets(tmp_path, monk
         ("/api/v1/auth/register", "post"), ("/api/v1/auth/login", "post"),
         ("/api/v1/auth/refresh", "post"), ("/api/v1/auth/me", "get"),
         ("/api/v1/auth/logout", "post"), ("/api/v1/knowledge-bases", "get"),
-        ("/api/v1/knowledge-bases/create", "post"), ("/api/v1/models", "get"),
-        ("/api/v1/models/save", "post"), ("/health", "get")}
+        ("/api/v1/knowledge-bases/create", "post"), ("/api/v1/knowledge-bases/{id}", "get"),
+        ("/api/v1/models", "get"),
+        ("/api/v1/models/save", "post"), ("/api/v1/models", "post"),
+        ("/api/v1/models/providers", "get"), ("/api/v1/models/providers/{provider}", "get"),
+        ("/api/v1/models/{model_id}/credentials", "put"),
+        ("/api/v1/models/{model_id}/credentials/{field}", "delete"),
+        ("/api/v1/initialization/remote/check", "post"),
+        ("/api/v1/initialization/embedding/test", "post"),
+        ("/api/v1/initialization/rerank/check", "post"), ("/health", "get")}
     assert schema["components"]["securitySchemes"]["BearerAuth"]["type"] == "http"
     assert schema["components"]["securitySchemes"]["BearerAuth"]["scheme"] == "bearer"
     assert not list(tmp_path.iterdir())
 
 
-def test_schema_installers_change_only_two_text_constants_against_preserved_baseline():
-    """Compare ASTs without executing archived source or weakening live schema assertions."""
+def test_schema_detail_addition_preserves_every_previous_operation_and_component(docs_app):
+    """Generate the trusted committed baseline on identical routes, clearing instance caches."""
+    from app.api.model_openapi import install_model_openapi
+
     root = Path(__file__).resolve().parents[4]
-    state_path = root / "artifacts/weknora-swagger-login/workflow-state.json"
-    if not state_path.is_file():
-        pytest.skip("Task-specific archived baseline is local; live transport/schema contracts remain active")
-    state = json.loads(state_path.read_text())
-    baseline = state["stages"]["TASK-03"]["self_check"]["baseline"]["paths"]
-    for relative in ("app/api/openapi.py", "app/api/model_openapi.py"):
-        path = root / "python/backend" / relative
-        before = ast.parse(baseline[str(path)]["content"])
-        after = ast.parse(path.read_text())
-        old = [node for node in ast.walk(before) if isinstance(node, ast.Constant)]
-        new = [node for node in ast.walk(after) if isinstance(node, ast.Constant)]
-        assert len(old) == len(new)
-        changed = [(a, b) for a, b in zip(old, new, strict=True) if a.value != b.value]
-        assert len(changed) == 1
-        original, replacement = changed[0]
-        assert isinstance(original.value, str) and isinstance(replacement.value, str)
-        assert "Authorize" in replacement.value
-        assert "登录" in replacement.value
-        replacement.value = original.value
-        assert ast.dump(before) == ast.dump(after)
+    source = subprocess.check_output(
+        ["git", "show", "07e7326:refactor/python/backend/app/api/openapi.py"], cwd=root, text=True)
+    namespace = {"__name__": "committed_openapi_baseline"}
+    exec(compile(source, "committed_openapi_baseline", "exec"), namespace)  # noqa: S102 - pinned trusted Git source
+    current = deepcopy(docs_app.openapi())
+    docs_app.openapi_schema = None
+    namespace["install_openapi"](docs_app)
+    install_model_openapi(docs_app)
+    baseline = docs_app.openapi()
+    for path, operations in baseline["paths"].items():
+        for method, operation in operations.items():
+            if path == "/api/v1/knowledge-bases/{id}":
+                continue
+            assert current["paths"][path][method] == operation
+    for name, component in baseline["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == component
+    assert len(current["components"]["schemas"]) > len(baseline["components"]["schemas"])
+    assert "Authorize" in current["info"]["description"]
+    assert "登录" in current["info"]["description"]

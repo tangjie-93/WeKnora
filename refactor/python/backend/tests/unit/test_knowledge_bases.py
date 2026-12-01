@@ -513,6 +513,9 @@ const module = await import('data:text/javascript;base64,'+Buffer.from(compiled)
 
 def test_health_framework_contracts_unchanged(kb):
     assert kb[0].get("/health").json() == {"status": "ok"}
-    assert kb[0].get("/api/v1/knowledge-bases/not-delivered").status_code == 404
+    error(kb[0].get("/api/v1/knowledge-bases/not-delivered"), 401, 1001)
+    error(kb[0].get("/api/v1/knowledge-bases/not-delivered", headers=kb[4]), 400, 1000)
+    unknown = kb[0].get("/api/v1/knowledge-bases/not-delivered/nested")
+    assert unknown.status_code == 404 and unknown.json() == {"detail": "Not Found"}
     response = kb[0].delete(PATH)
     assert response.status_code == 405 and "allow" in response.headers

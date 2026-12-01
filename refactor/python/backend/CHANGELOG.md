@@ -8,6 +8,23 @@ run_mode: auto
 
 # `Python` 后端变更记录
 
+## `Unreleased` — 知识库只读详情（`2026-11-29`，冻结合同／待合并核对）
+
+```yaml
+task_id: WEKNORA-KNOWLEDGE-BASE-DETAIL-20261129
+stage: TASK-03
+author: 开发工程师
+date: 2026-11-29
+run_mode: auto
+```
+
+- 按正式[技术方案](../../artifacts/weknora-knowledge-base-detail/02-design/tech-design.md)与[执行计划](../../artifacts/weknora-knowledge-base-detail/02-design/execution-plan.md)记录新增 `GET /api/v1/knowledge-bases/{id}`：仅 `200/success/data` 单对象及 `no-store`，完整 `UUID`、拒绝全部查询、无正文读取；旧创建／列表不变。单连接只读事务完成身份／撤销／成员校验和可信租户限定读取，四角色含非创建者可读。
+- 跨空间、缺失、删除、临时统一 `404/1003 knowledge base not found`，无全局存在性探测。原版存在但不授权可为 `403` 且有组织／智能体共享，本轮隐藏存在性是安全子集差异，不声称共享／接口密钥完整兼容。
+- 已授权单资源复用真实列表式元数据富化，含统计／分享数／当前用户置顶／创建者名，是相对原版详情的明确局部扩展；聚合失败不冒充零，详情不执行列表 `100` 条容量探测。安全投影保留秘密零值、空模型、真实时间与可空字段；损坏 `500/1007`、合法超子集 `503/1008` 分开，不读画像列／模型秘密、不改写旧记录。
+- 修订合同要求现有知识库中间件在路由／鉴权／查询／正文前，对精确 `/create` 全部非 `POST` 方法直接 `405/detail`、精确 `Allow: POST`、`no-store`，不调用下游／`receive`，不靠静态注册顺序。普通详情错方法为 `Allow: GET`，坏标识的 `GET` 仍参数错误，尾斜杠／嵌套仍框架 `404`；旧创建 `1 MiB`、认证 `8 KiB`、模型 `16 KiB` 不变。
+- 无迁移／清单／依赖变更、数据库写入／审计、模型绑定、上传、编辑删除、问答或外呼，不改变旧模型凭据门禁。本文独立按冻结合同编写，未核对其他并行任务的完整实现；协调者合并后对照实际代码。测试／构建／服务／浏览器均 `not-run`，无本轮通过数；旧审核／失败／计数全文保留，不能代替本轮验证。
+- 操作与安全条件见[说明](./README.md)；仅使用明确提供的自有演示地址，未提供则 `blocked/待提供`，无猜测地址或危险启动命令，不读 `.env*`、用户库或秘密。学习指南正文返回协调者待主线程机械落盘，本工作者未写其他报告；必要门禁和讲解后暂停。下方“当前／本轮”仅属各历史任务。
+
 ## `Unreleased` — 模型切片独立验证同步（`2026-11-26`）
 
 - 已读本任务[正式测试报告](../../artifacts/weknora-model-configuration/04-e2e/test-report.md)、[新增用例](../../artifacts/weknora-model-configuration/04-e2e/added-cases.md)及代码复审第 `10–14` 节：`CODE-REVIEW PASSED/P0=P1=P2=0`；独立测试执行 `passed`，质量门禁 `PASSED`（独立 `leader`：`12` 硬／`3` 软全过，`49` 项证据摘要核实）。后端新增 `139`／全量 `545`，前端新增 `81`／全量 `169`，浏览器 `12=10+1+1` 场景组，新增包含在全量，不相加；`Ruff/type/私有envDir build/diff` 通过。原前端直接命令经正式导入映射支持 `61 passed`，另一旧组合 `83` 不混称。

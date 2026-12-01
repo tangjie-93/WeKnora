@@ -125,7 +125,7 @@ export function useModels(): UseModelsReturn {
         try {
             if (!await refreshOwnedList(owner) || !owns(owner) || generation !== submissionGeneration || isSubmitting.value) return;
             clearModelWriteUncertain(ownerKey.value);
-            submitError.value = '列表已重新读取；请比对名称、标识和时间后，再决定是否主动创建。';
+            submitError.value = '';
         } catch {
             if (owns(owner) && generation === submissionGeneration) submitError.value = '列表核对未成功，请先重试列表，不要重复创建。';
         }

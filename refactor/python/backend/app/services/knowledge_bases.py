@@ -8,7 +8,7 @@ import uuid
 from contextlib import contextmanager
 from datetime import datetime
 
-from app.api.schemas.knowledge_bases import project_knowledge_base
+from app.api.schemas.knowledge_bases import project_knowledge_base, project_knowledge_base_detail
 from app.core.database import connect_auth_database
 from app.core.security import decode_token, timestamp
 from app.domain.auth import AuthFailure
@@ -18,6 +18,7 @@ from app.domain.knowledge_bases import (
     SUPPORTED_STORAGE,
     KnowledgeBaseFailure,
     invalid,
+    not_found,
 )
 from app.repositories import knowledge_bases as repository
 
@@ -106,6 +107,16 @@ class KnowledgeBaseService:
             connection.commit()
             record_activity_best_effort(connection, identity, row)
             return projected
+
+    def get(self, raw: str, tenant_id: int | None, kb_id: str) -> dict:
+        """Authorize, read and enrich one resource in the same read-only snapshot."""
+        with self.operation(raw, tenant_id) as (connection, identity):
+            row = repository.find_visible_knowledge_base(connection, identity.tenant["id"], kb_id)
+            if row is None:
+                raise not_found()
+            metadata = repository.load_list_metadata(
+                connection, identity.tenant["id"], identity.user["id"], [row])
+            return project_knowledge_base_detail(row, metadata[row["id"]])
 
     def list(self, raw, tenant_id=None, creator=""):
         with self.operation(raw, tenant_id) as (connection, identity):

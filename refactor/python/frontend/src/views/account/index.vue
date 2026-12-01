@@ -1,6 +1,6 @@
 <template>
     <section class="account-page">
-        <AppPageHeader eyebrow="YOUR ACCOUNT & WORKSPACE" title="账户与空间" description="你的身份与当前个人空间，来自实时验证的服务端记录。" />
+        <AppPageHeader title="账户与空间" description="你的身份与当前个人空间，来自实时验证的服务端记录。" />
         <el-skeleton v-if="query.isPending.value || query.isFetching.value" :rows="4" animated />
         <div v-else-if="query.isError.value" class="account-page__recovery"><el-alert :title="query.error.value instanceof ApiError && query.error.value.status === 403 ? '当前空间不可用' : '暂时无法读取账户'" :description="errorMessage(query.error.value)" type="error" :closable="false" show-icon /><el-button @click="query.refetch()">重试账户验证</el-button></div>
         <template v-else-if="account">
@@ -81,6 +81,14 @@ function formatDate(value: string | null): string {
     }
     &__card-heading { display: flex; align-items: center; justify-content: space-between; }
     &__boundary { margin-bottom: 12px; }
+    &__details {
+        & :deep(.el-collapse-item__header),
+        & :deep(.el-collapse-item__content) {
+            box-sizing: border-box;
+            padding-left: 16px;
+            padding-right: 16px;
+        }
+    }
     &__details p { margin: 0; color: var(--el-text-color-secondary); font-size: 13px; }
     & :deep(.el-card__header) { padding: 10px 14px; }
     & :deep(.el-card__body) { padding: 14px; }

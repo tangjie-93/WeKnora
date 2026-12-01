@@ -8,6 +8,48 @@ run_mode: auto
 
 # `WeKnora` 前端：账户与空间，工作台为辅助
 
+## 知识库只读详情（`2026-11-29`，冻结设计说明／待合并核对）
+
+本节元信息如下；顶部原元信息和下方审核／失败历史保留，不作为本需求通过证据。
+
+```yaml
+task_id: WEKNORA-KNOWLEDGE-BASE-DETAIL-20261129
+stage: TASK-03
+author: 开发工程师
+date: 2026-11-29
+run_mode: auto
+```
+
+依据正式[技术方案](../../artifacts/weknora-knowledge-base-detail/02-design/tech-design.md)第 `4` 节和[执行计划](../../artifacts/weknora-knowledge-base-detail/02-design/execution-plan.md)的 `PT-05` 独立编写；下述是冻结交互合同，不是假称已看完并行实现。协调者合并后须对照实际代码。本文未运行服务、构建、测试、浏览器或截图，运行验证为 `not-run`；旧任务审核／计数不证明本需求通过。
+
+### 1. 列表进入、直达刷新与返回（预期操作）
+
+1. 仅使用协调者明确提供的自有演示地址；未提供则 `blocked/待提供`，不要猜测服务在线。登录并等待真实 `me` 与当前成员恢复成功，再进入 `/#/knowledge-bases`；身份失败不是空列表。
+2. 在“全部／我创建的／其他人创建的”选择筛选，以真实卡片标题链接进入 `/#/knowledge-bases/<id>`，对应命名路由 `knowledge-base-detail`、标题“知识库详情 · WeKnora”。链接使用服务端 `item.id`，键盘也可操作；地址可带合法单值 `creator=all|mine|others`。
+3. 详情始终请求 `GET /api/v1/knowledge-bases/{id}`，不从列表缓存找一条。复制本次真实地址直接打开或刷新：有有效本地会话先恢复 `me` 再读取详情；无会话沿用登录守卫，不承诺新增登录后返回目标。详情请求不携带地址中的 `creator`，也不发送正文或其他查询。
+4. 核对真实名称、描述、标识、空间、创建者、时间与文档／分块／处理中计数。空描述显示“未填写描述”；仅真实 `knowledge_count=0` 显示“当前没有文档”，非零只显示真实数量及内容操作未开放。空模型显示未配置，引擎为不可用，不能把配置开关当“已就绪”，也不提供上传／绑定／编辑／删除／问答按钮。
+5. 账户恢复、非法地址、详情加载、合并不可访问 `404`、其他失败与成功须分开；加载和失败隐藏旧成功。`404/1003` 显示“知识库不存在或当前空间不可访问”；`400` 提示地址／参数错误，`403` 提示身份／空间权限，网络、超时、`500/503` 使用安全读取失败提示及重试，不显示容量或重复创建指导。
+6. 所有详情状态可通过固定命名路由 `knowledge-bases` 返回，只保留合法单值 `creator`；缺省、数组及未知值归一为 `all`。不使用任意 `returnTo`、外部地址或 `history.back()`。列表筛选同步地址，返回后重查列表；刷新和浏览器前进／后退按地址恢复筛选，不承诺滚动位置恢复。
+7. 独立验证阶段再核对桌面／窄屏、长内容换行、键盘焦点、加载反馈、身份退出和迟到响应。这些是待验证步骤，不是已有截图或测试通过声明；必要门禁和操作／原理讲解后暂停，等用户明确继续下一需求。
+
+### 2. 函数链与异步归属原理
+
+冻结链路为 `src/views/knowledge/index.vue` 的 `RouterLink` → `src/router/index.ts` 的受保护 `:id` → `src/views/knowledge/detail/index.vue` → `src/hooks/useKnowledgeBaseDetail.ts::useKnowledgeBaseDetail(options)` → `src/api/knowledge-bases.ts::fetchKnowledgeBaseDetail(id,signal)` → 既有 `src/api/client.ts::requestJson(path,{authenticated:true,signal},200)` → 后端详情服务。新增函数名是冻结集成合同，非已核对完整实现；页面折叠说明及本文均为静态方法解释，不是实时运行 `trace`。完整后端函数链见[学习指南](../../artifacts/weknora-knowledge-base-detail/03-code/learning-guide.md)（正文已返回，待主线程机械落盘）。
+
+详情严格要求实际 `HTTP 200`、`success===true`、单对象、请求标识及真实账户租户匹配、配置和秘密零值合法、统计一致；其中必须满足 `0 <= processing_count <= knowledge_count`，矛盾计数以详情 `contract` 错误拒绝，不改变旧列表／创建适配；其他 `2xx` 也不能当成功。固定同源路径编码单标识，保留通用客户端已有幂等 `GET` 在 `401` 后单次刷新／重发，不新增第二套刷新，不改变创建 `POST` 不重发保护。
+
+查询键为 `['knowledge-bases','detail',epoch,userID,tenantID,resourceID]`，仅当前有效 `me`、令牌及成员成功且无待退出、标识合法时启用。无列表 `initialData/placeholderData/keepPreviousData`，不复制服务端状态到 `Pinia/ref`；`retry:false/gcTime:0/staleTime:0/refetchOnWindowFocus:false/refetchOnReconnect:false`，新挂载与资源变化真实读取。
+
+归属检查覆盖会话、用户、空间、资源及上下文／请求代际；切身份／资源／卸载同步切代、隐藏旧正文和错误，再精确取消。成功、失败、各次 `await cancel/refetch` 后及 `finally` 均核对原归属和尝试，旧请求不能释放新重试锁；即使取消未停止网络，`A→B→A` 也不能回填旧结果。缓存携带 `owner+data`，正文／错误／状态还须校验当前精确键、观察器原始引用与归属戳，不只保护成功数据。既有 `clearAuthQueries` 的 `knowledge-bases` 前缀自然覆盖详情，不改变模型未知写清理或公共健康缓存。
+
+### 3. 原版差异、安全子集与运行限制
+
+后端只支持本空间、未删除、非临时、完整 `UUID`、文档类型与空模型／规定安全配置。有效四角色含非创建者可读；跨空间、删除、临时、缺失统一 `404/1003` 隐藏存在性。原版有组织／共享智能体等独立授权路径，存在但未授权可为 `403`，不能宣称原版也一律隐藏或本轮已兼容共享／接口密钥。
+
+本地详情刻意复用列表式单资源统计、分享数、个人置顶和创建者名富化；这是相对原版详情的局部扩展，不开放共享或置顶写入，聚合失败不伪造零。损坏配置为 `500/1007`，合法超子集为 `503/1008`，不清空旧记录或显示成空库；详情不受列表 `100` 条容量探测限制。精确后端 `/create` 保留为 `POST`，全部非 `POST` 在鉴权／查询／正文前 `405/Allow: POST`；普通详情错误方法 `405/Allow: GET`，普通坏标识 `GET` 不因此变方法错误，详见[后端说明](../backend/README.md)。
+
+不新增模型绑定、上传、编辑删除、问答或外呼，不批准旧模型凭据人工门禁，不宣称真实模型连通。数据库前缀／迁移／清单／依赖不变，不升级用户库。验证只使用自有新临时库与合成数据、已确认空闲且代理匹配的端口、后端 `--no-proxy-headers`；前端须由验证阶段提供私有空 `envDir` 且不调用工程 `loadEnv` 的配置。不能以端口变量禁读 `.env*`，不使用默认启动器或默认前端配置作本轮隔离验证，不读秘密／用户库、不停未知进程；本文不提供启动命令或在线地址。下方“当前／本轮”仅属各历史任务。
+
 ## 模型切片当前独立结论（`2026-11-26`）
 
 已读取[独立测试报告](../../artifacts/weknora-model-configuration/04-e2e/test-report.md)、[新增用例](../../artifacts/weknora-model-configuration/04-e2e/added-cases.md)及[代码复审第 `10–14` 节](../../artifacts/weknora-model-configuration/03-code/code-review-report.md#10-当前结论及复审边界)，本次仅同步、不重跑。当前 `CODE-REVIEW PASSED/P0=0/P1=0/P2=0`；`TASK-04` 独立执行 `passed`，质量门禁已由独立 `leader` 判定 `PASSED`（`12` 硬／`3` 软全过，核实 `49` 项证据摘要）。前端新增 `81`／全量 `169 passed`，后端新增 `139`／全量 `545 passed`，浏览器 `12=10+1+1` 场景组，计数分列。`Ruff`、类型、私有空 `envDir` 构建及差异检查通过；原直接三文件命令正式支持映射后 `61 passed`，不再使用临时 `resolver`，另一既有组合 `83` 不冒充该命令或全量。

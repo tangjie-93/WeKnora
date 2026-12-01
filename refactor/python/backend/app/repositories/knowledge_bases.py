@@ -74,6 +74,14 @@ def read_knowledge_base(connection, tenant_id, kb_id):
     return dict(row)
 
 
+def find_visible_knowledge_base(connection, tenant_id: int, kb_id: str) -> dict | None:
+    """Read one visible resource using only the caller's authorized tenant."""
+    row = connection.execute(
+        f"SELECT {COLUMN_SQL} FROM knowledge_bases WHERE {VISIBLE} AND id = ?",
+        (tenant_id, kb_id)).fetchone()
+    return dict(row) if row is not None else None
+
+
 def list_knowledge_bases(connection, tenant_id, user_id, creator):
     condition = ""
     parameters = [tenant_id]
