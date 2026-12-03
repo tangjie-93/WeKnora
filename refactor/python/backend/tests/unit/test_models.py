@@ -82,8 +82,8 @@ def test_exact_dto_real_persistence_and_no_network(model, monkeypatch, kind):
     {"type": "VLLM"}, {"source": "local"}, {"parameters": None}, {"tenant_id": 1},
     *[{key: ""} for key in ["api_key", "headers", "credentials", "app_secret", "model_name"]],
     *[{"parameters": {"base_url": URL, key: value}} for key, value in [
-        ("api_key", ""), ("api_key", {"nested": "fake-secret-sentinel"}), ("app_secret", None),
-        ("headers", {}), ("extra_config", {}), ("provider", "openai"), ("provider", None)]],
+        ("api_key", {"nested": "fake-secret-sentinel"}), ("app_secret", None),
+        ("headers", {}), ("extra_config", {}), ("provider", "unknown"), ("provider", None)]],
 ])
 def test_strict_fields_never_write_or_echo(model, changes):
     result = create(model, **changes)
@@ -91,6 +91,24 @@ def test_strict_fields_never_write_or_echo(model, changes):
     assert result.json()["error"]["message"] == "Invalid model request"
     assert "fake-secret-sentinel" not in result.text
     assert sql(model[2], "SELECT COUNT(*) FROM models") == [(0,)]
+
+
+def test_supported_provider_and_empty_api_key(model):
+    result = create(model, parameters={"base_url": URL, "provider": "openai", "api_key": ""})
+    assert result.status_code == 201
+    assert result.json()["data"]["parameters"]["provider"] == "openai"
+    assert result.json()["data"]["credentials"]["api_key"]["configured"] is False
+    assert listing(model).json()["data"] == [result.json()["data"]]
+
+
+def test_historical_plaintext_api_key_is_not_exposed(model):
+    seed(model, 1)
+    sql(model[2], "UPDATE models SET parameters=?", (
+        json.dumps({"provider": "generic", "base_url": URL, "api_key": "fake-secret-sentinel"}),))
+    result = listing(model)
+    assert result.status_code == 200
+    assert result.json()["data"][0]["credentials"]["api_key"]["configured"] is False
+    assert "fake-secret-sentinel" not in result.text
 
 
 @pytest.mark.parametrize("address", [
@@ -209,7 +227,7 @@ def test_numeric_text_affinity_is_real_string(model):
 
 
 @pytest.mark.parametrize("parameters,status", [
-    ({"api_key": "fake-secret-sentinel"}, 503), ({"app_secret": "fake-secret-sentinel"}, 503),
+    ({"app_secret": "fake-secret-sentinel"}, 503),
     ({"api_key": 5}, 500), ({"api_key": []}, 500), ({"supports_vision": 1}, 500),
     ({"supports_vision": True}, 503), ({"context_window": 1.0}, 500),
     ({"context_window": 2**63}, 500), ({"context_window": True}, 500),

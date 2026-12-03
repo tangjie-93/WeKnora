@@ -69,4 +69,5 @@ def test_operation_paths_separate_reads_and_writes(auth):  # noqa: F811
     assert "/api/v1/models" in schema["paths"]
     assert "/api/v1/models/save" in schema["paths"]
     assert "get" in schema["paths"]["/api/v1/models"]
-    assert "post" not in schema["paths"]["/api/v1/models"]
+    assert "post" in schema["paths"]["/api/v1/models"]
+    assert "post" in schema["paths"]["/api/v1/models/save"]
