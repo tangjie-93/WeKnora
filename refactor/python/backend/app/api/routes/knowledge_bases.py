@@ -8,7 +8,11 @@ from pydantic import ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from app.api.routes import auth
-from app.api.schemas.knowledge_bases import CreateKnowledgeBaseRequest, strict_json
+from app.api.schemas.knowledge_bases import (
+    CreateKnowledgeBaseRequest,
+    PatchKnowledgeBaseRequest,
+    strict_json,
+)
 from app.domain.knowledge_bases import (
     GO_WHITESPACE,
     KNOWLEDGE_BASE_CREATE_PATH,
@@ -17,6 +21,7 @@ from app.domain.knowledge_bases import (
     KnowledgeBaseFailure,
     invalid,
     is_knowledge_operation_path,
+    is_knowledge_resource_path,
     validate_knowledge_base_id,
 )
 
@@ -53,6 +58,12 @@ async def handle_validation_failure(request, exc):
 async def handle_http_failure(request, exc):
     if is_knowledge_operation_path(request.url.path) and exc.status_code == 400:
         return failure_response(invalid())
+    if is_knowledge_resource_path(request.url.path) and exc.status_code == 405:
+        # Starlette's first partial route match does not union separate GET/PATCH routes.
+        response = await auth.handle_http_failure(request, exc)
+        response.headers["Allow"] = "GET, PATCH"
+        response.headers["Cache-Control"] = "no-store"
+        return response
     return await auth.handle_http_failure(request, exc)
 
 
@@ -98,6 +109,28 @@ def list_knowledge_bases(request: Request):
     raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
     creator = query_creator(request)
     data = request.app.state.knowledge_base_service.list(raw, tenant_id, creator)
+    return JSONResponse({"success": True, "data": data}, headers={"Cache-Control": "no-store"})
+
+
+@router.patch(KNOWLEDGE_BASE_DETAIL_PATH)
+async def patch_knowledge_base(request: Request, id: str):
+    """Accept only an explicit two-field patch and return the committed safe detail."""
+    raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
+    if request.query_params.multi_items():
+        raise invalid("Unsupported knowledge base query parameters")
+    validate_knowledge_base_id(id)
+    if request.headers.get("content-type", "").split(";", 1)[0].strip().lower() != "application/json":
+        raise invalid("Content-Type must be application/json")
+    try:
+        body = strict_json((await request.body()).decode("utf-8"))
+        if type(body) is not dict:
+            raise invalid()
+        if set(body) - set(PatchKnowledgeBaseRequest.model_fields):
+            raise invalid("Unsupported knowledge base fields")
+        payload = PatchKnowledgeBaseRequest.model_validate(body)
+    except (ValueError, TypeError, UnicodeError, RecursionError, OverflowError, ValidationError):
+        raise invalid() from None
+    data = await run_in_threadpool(request.app.state.knowledge_base_service.patch, payload, raw, tenant_id, id)
     return JSONResponse({"success": True, "data": data}, headers={"Cache-Control": "no-store"})
 
 

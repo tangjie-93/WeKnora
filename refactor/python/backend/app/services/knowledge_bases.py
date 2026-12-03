@@ -63,6 +63,15 @@ def record_activity_best_effort(connection, identity, kb):
         logger.warning("knowledge_base_audit_failure category=storage")
 
 
+def record_update_activity_best_effort(settings, identity, kb, changed_fields):
+    """Audit independently after commit; never reverse or retry a successful update."""
+    try:
+        with connect_auth_database(settings) as connection:
+            repository.insert_update_activity(connection, identity, kb, changed_fields)
+    except Exception:  # noqa: BLE001 - a post-commit audit must never reverse business success.
+        logger.warning("knowledge_base_update_audit_failure category=storage")
+
+
 class KnowledgeBaseService:
     def __init__(self, auth_service):
         self.auth = auth_service
@@ -117,6 +126,30 @@ class KnowledgeBaseService:
             metadata = repository.load_list_metadata(
                 connection, identity.tenant["id"], identity.user["id"], [row])
             return project_knowledge_base_detail(row, metadata[row["id"]])
+
+    def patch(self, payload, raw: str, tenant_id: int | None, kb_id: str) -> dict:
+        """Authorize and update basic fields, then project a real readback before commit."""
+        with self.operation(raw, tenant_id, write=True) as (connection, identity):
+            trusted_tenant = identity.tenant["id"]
+            row = repository.find_visible_knowledge_base(connection, trusted_tenant, kb_id)
+            if row is None:
+                raise not_found()
+            role = next((member["role"] for member in identity.memberships
+                         if member["tenant_id"] == trusted_tenant), None)
+            if not (role in ("owner", "admin") or
+                    (role == "contributor" and row["creator_id"] and row["creator_id"] == identity.user["id"])):
+                raise KnowledgeBaseFailure(403, 1002, "Knowledge base update is not permitted")
+            # Classify persisted data before any write, without repairing/defaulting stored configs.
+            previous = project_knowledge_base(row)
+            repository.update_knowledge_base_basics(connection, trusted_tenant, kb_id, payload, timestamp())
+            updated = repository.read_knowledge_base(connection, trusted_tenant, kb_id)
+            metadata = repository.load_list_metadata(connection, trusted_tenant, identity.user["id"], [updated])
+            projected = project_knowledge_base_detail(updated, metadata[updated["id"]])
+            changed_fields = [field for field in ("name", "description")
+                              if field in payload.model_fields_set and previous[field] != projected[field]]
+            connection.commit()
+        record_update_activity_best_effort(self.auth.settings, identity, updated, changed_fields)
+        return projected
 
     def list(self, raw, tenant_id=None, creator=""):
         with self.operation(raw, tenant_id) as (connection, identity):

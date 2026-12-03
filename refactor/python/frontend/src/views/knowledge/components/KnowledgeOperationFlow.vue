@@ -26,7 +26,7 @@
         <article class="knowledge-operation-flow__node">
           <p class="knowledge-operation-flow__lane">浏览器 · 表单</p>
           <h3><span class="knowledge-operation-flow__number">2</span>填写名称与描述，点击创建</h3>
-          <p>名称去除两端空白后必填，最多 255 个字符；描述最多 4000 个字符，原样保存。提交期间锁定按钮，避免连点重复创建。</p>
+          <p>界面名称去除两端空白后必填，最多 {{ KNOWLEDGE_BASE_FORM_NAME_LIMIT }} 个字符；描述最多 {{ KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT }} 个字符，按码点计数。后端历史接口仍兼容名称 255／描述 4000；提交期间避免重复创建。</p>
           <p class="knowledge-operation-flow__code"><code>CreateKnowledgeBaseDialog</code> → <code>handleSubmit()</code></p>
         </article>
         <aside class="knowledge-operation-flow__branch" aria-label="表单校验异常">
@@ -111,6 +111,10 @@
     </details>
   </section>
 </template>
+
+<script setup lang="ts">
+import { KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT, KNOWLEDGE_BASE_FORM_NAME_LIMIT } from '../../../types/knowledge-bases';
+</script>
 
 <style scoped lang="less">
 .knowledge-operation-flow {

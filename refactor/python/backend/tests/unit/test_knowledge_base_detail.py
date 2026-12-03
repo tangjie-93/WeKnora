@@ -152,9 +152,9 @@ def test_exact_create_barrier_never_calls_receive_or_downstream(kb, method):
 
 
 @pytest.mark.parametrize("method", ["HEAD", "OPTIONS", "POST", "PROPFIND"])
-def test_ordinary_detail_method_allow_get(kb, method):
+def test_ordinary_detail_method_allow_get_patch(kb, method):
     response = kb[0].request(method, f"{PATH}/{uuid.uuid4()}")
-    assert response.status_code == 405 and response.headers["allow"] == "GET"
+    assert response.status_code == 405 and response.headers["allow"] == "GET, PATCH"
     assert response.headers["cache-control"] == "no-store"
 
 

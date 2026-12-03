@@ -63,11 +63,32 @@ export interface SessionAccess {
     refresh: (refreshToken: string, signal: AbortSignal) => Promise<TokenPair>;
 }
 export interface RequestOptions {
-    method?: 'GET' | 'POST';
+    method?: 'GET' | 'POST' | 'PATCH';
     body?: unknown;
     signal?: AbortSignal;
     authenticated?: boolean;
     bearer?: string;
+    knowledgeBasePatch?: KnowledgeBasePatchRequestPolicy;
+}
+/** 仅用于知识库基础编辑的显式传输策略，不改变其他请求。 */
+export interface KnowledgeBasePatchRequestPolicy {
+    requestToken: symbol;
+    onDispatch: () => boolean;
+}
+/** 私有请求记录可查询的只读失败信息，不携带原始响应。 */
+export interface KnowledgeBasePatchFailureEvidence {
+    readonly phase: 'not-dispatched' | 'response';
+    readonly status: number;
+    readonly code: number;
+    readonly message: string;
+}
+/** 仅由客户端内部保存的请求绑定记录。 */
+export interface KnowledgeBasePatchFailureRecord {
+    readonly requestToken: symbol;
+    readonly path: string;
+    readonly evidence: Readonly<KnowledgeBasePatchFailureEvidence>;
+    readonly errorMessage: string;
+    readonly errorKind: ApiFailureKind;
 }
 export interface RefreshFlight { epoch: number; promise: Promise<void> }
 export type ApiFailureKind = 'http' | 'network' | 'timeout' | 'contract' | 'cancelled' | 'storage';

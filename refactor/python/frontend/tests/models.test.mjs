@@ -11,7 +11,7 @@ import { createRenderer, nextTick } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 
 const directory = await mkdtemp(join(tmpdir(), 'weknora-model-independent-'));
-const modules = ['api/client', 'api/auth', 'api/models', 'api/model-write-state', 'stores/session', 'hooks/useSession', 'hooks/useModels'];
+const modules = ['api/client', 'api/auth', 'api/models', 'api/model-write-state', 'api/knowledge-base-write-state', 'stores/session', 'hooks/useSession', 'hooks/useModels'];
 for (const name of modules) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     let output = ts.transpileModule(source, { compilerOptions: {

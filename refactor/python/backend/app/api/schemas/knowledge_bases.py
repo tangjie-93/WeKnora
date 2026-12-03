@@ -92,6 +92,28 @@ class CreateKnowledgeBaseRequest(BaseModel):
         return value
 
 
+class PatchKnowledgeBaseRequest(BaseModel):
+    """Preserve omitted fields internally, but reject explicit nulls and non-strings."""
+
+    model_config = ConfigDict(extra="forbid", strict=True)
+    name: str | None = None
+    description: str | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def validate_name(cls, value):
+        if type(value) is not str:
+            raise invalid()
+        return CreateKnowledgeBaseRequest.validate_name(value)
+
+    @field_validator("description", mode="before")
+    @classmethod
+    def validate_description(cls, value):
+        if type(value) is not str:
+            raise invalid()
+        return CreateKnowledgeBaseRequest.validate_description(value)
+
+
 def unique_object(pairs):
     result = {}
     for key, value in pairs:

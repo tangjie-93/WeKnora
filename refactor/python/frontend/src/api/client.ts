@@ -1,4 +1,5 @@
-import type { ApiFailureKind, RefreshFlight, RequestOptions, SessionAccess, SessionSnapshot } from '../types/auth';
+import type { ApiFailureKind, KnowledgeBasePatchFailureEvidence, KnowledgeBasePatchFailureRecord,
+    KnowledgeBasePatchRequestPolicy, RefreshFlight, RequestOptions, SessionAccess, SessionSnapshot } from '../types/auth';
 
 let sessionAccess: SessionAccess | undefined;
 let refreshFlight: RefreshFlight | undefined;
@@ -11,6 +12,72 @@ export class ApiError extends Error {
         super(message);
         this.name = 'ApiError';
     }
+}
+const knowledgeBasePatchFailures = new WeakMap<ApiError, KnowledgeBasePatchFailureRecord>();
+const PATCH_REFUSALS: Readonly<Record<number, Readonly<Record<number, readonly string[]>>>> = Object.freeze({
+    400: Object.freeze({
+        1000: Object.freeze(['Invalid knowledge base ID', 'Unsupported knowledge base query parameters',
+            'Content-Type must be application/json', 'Unsupported knowledge base fields', 'Invalid knowledge base request',
+            'name cannot be empty', 'Knowledge base name exceeds 255 characters',
+            'Knowledge base description exceeds 4000 characters', 'Knowledge base request body exceeds 1 MiB']),
+        1010: Object.freeze(['Authentication token is too long', 'X-Tenant-ID must be a positive integer']),
+    }),
+    401: Object.freeze({ 1001: Object.freeze(['Invalid or expired authentication token']) }),
+    403: Object.freeze({ 1002: Object.freeze(['Current workspace or membership is unavailable',
+        'Current workspace does not match authentication', 'Knowledge base update is not permitted']) }),
+    404: Object.freeze({ 1003: Object.freeze(['knowledge base not found']) }),
+});
+
+/** 查询同一请求的真实失败记录；复制错误、篡改公开属性或错令牌均不能获得凭证。@param error 捕获错误。@param requestToken 原请求令牌。@param path 原资源路径。@returns 冻结副本或 undefined。 */
+export function getKnowledgeBasePatchFailureEvidence(error: unknown, requestToken: symbol,
+    path: string): Readonly<KnowledgeBasePatchFailureEvidence> | undefined {
+    if (!(error instanceof ApiError)) return undefined;
+    const record = knowledgeBasePatchFailures.get(error);
+    if (!record || record.requestToken !== requestToken || record.path !== path
+        || error.status !== record.evidence.status || error.code !== record.evidence.code
+        || error.message !== record.errorMessage || error.kind !== record.errorKind) return undefined;
+    return Object.freeze({ ...record.evidence });
+}
+/** 将安全固定信息绑定到真实错误对象，不公开签发入口。@param error 安全错误。@param policy 本次策略。@param path 捕获路径。@param evidence 已验证的固定证据。 */
+function recordKnowledgeBasePatchFailure(error: ApiError, policy: KnowledgeBasePatchRequestPolicy, path: string,
+    evidence: KnowledgeBasePatchFailureEvidence): void {
+    knowledgeBasePatchFailures.set(error, Object.freeze({ requestToken: policy.requestToken, path,
+        evidence: Object.freeze({ ...evidence }), errorMessage: error.message, errorKind: error.kind }));
+}
+/** 校验本策略唯一允许的浏览器同源资源地址，不在 Node 或缺地址时猜测来源。@param path 原始请求路径。@param options 本次配置。@param expectedStatus 成功状态。@returns 捕获的绝对同源地址；失败时未派发。 */
+function knowledgeBasePatchURL(path: string, options: RequestOptions, expectedStatus?: number): string {
+    if (options.method !== 'PATCH' || options.authenticated !== true || expectedStatus !== 200
+        || typeof options.knowledgeBasePatch?.requestToken !== 'symbol'
+        || typeof options.knowledgeBasePatch.onDispatch !== 'function'
+        || !/^\/api\/v1\/knowledge-bases\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(path)) {
+        throw new ApiError('知识库编辑请求策略不符合约定。', 0, 0, 'contract');
+    }
+    const origin = globalThis.location?.origin;
+    if (!origin || !/^https?:$/.test(new URL(origin).protocol)) {
+        throw new ApiError('无法确认知识库请求来源。', 0, 0, 'contract');
+    }
+    const url = new URL(path, origin);
+    if (url.origin !== origin) throw new ApiError('无法确认知识库请求来源。', 0, 0, 'contract');
+    return url.href;
+}
+/** 成功与失败共同验证浏览器网络来源，构造的默认 Response 不具备可信来源。@param response 本次网络响应。@param expectedURL 派发前捕获地址。 */
+function assertKnowledgeBasePatchSource(response: Response, expectedURL: string): void {
+    if (response.type !== 'basic' || response.redirected !== false || !response.url
+        || new URL(response.url).href !== expectedURL
+        || response.headers.get('content-type')?.split(';', 1)[0]?.trim().toLowerCase() !== 'application/json') {
+        throw new ApiError('知识库保存响应来源不符合约定，请先读取核对。', 0, 0, 'contract');
+    }
+}
+/** 仅完整固定三元组信封可证明本资源业务拒绝，5xx 和畸形信封无凭证。@param value 未可信响应。@param status 实际状态。@returns 固定安全信息或 undefined。 */
+function knowledgeBasePatchRefusal(value: unknown, status: number): KnowledgeBasePatchFailureEvidence | undefined {
+    if (!isRecord(value) || Object.keys(value).length !== 2 || value.success !== false || !isRecord(value.error)
+        || Object.keys(value.error).length !== 3 || !Object.hasOwn(value.error, 'code')
+        || !Object.hasOwn(value.error, 'message') || !Object.hasOwn(value.error, 'details')
+        || !Number.isInteger(value.error.code) || typeof value.error.message !== 'string' || value.error.details !== null) return undefined;
+    const code = value.error.code as number;
+    const message = value.error.message;
+    const fixed = PATCH_REFUSALS[status]?.[code]?.find(candidate => candidate === message);
+    return fixed === undefined ? undefined : { phase: 'response', status, code, message: fixed };
 }
 /** 显式安装凭据原语，避免路由/store循环依赖。@param access 会话读写适配器。 */
 export function configureSessionAccess(access: SessionAccess): void { sessionAccess = access; }
@@ -28,6 +95,8 @@ function httpMessage(status: number, code: number): string {
 }
 /** 发起有超时与取消清理的JSON请求；保留原错误并可严格校验成功状态。@param path 固定同源路径。@param options 请求配置。@param bearer 凭据快照。@param expectedStatus 可选的固定成功状态，不匹配抛安全合同错误。@returns 未可信JSON。 */
 async function sendJson(path: string, options: RequestOptions, bearer?: string, expectedStatus?: number): Promise<unknown> {
+    const policy = options.knowledgeBasePatch;
+    let dispatched = false;
     const controller = new AbortController();
     const abort = (): void => controller.abort();
     options.signal?.addEventListener('abort', abort, { once: true });
@@ -38,14 +107,28 @@ async function sendJson(path: string, options: RequestOptions, bearer?: string, 
         const headers: Record<string, string> = { Accept: 'application/json' };
         if (options.body !== undefined) headers['Content-Type'] = 'application/json';
         if (bearer) headers.Authorization = `Bearer ${bearer}`;
-        const response = await fetch(path, { method: options.method || 'GET', headers,
-            body: options.body === undefined ? undefined : JSON.stringify(options.body),
-            signal: controller.signal, cache: 'no-store', credentials: 'omit' });
+        const expectedURL = policy ? knowledgeBasePatchURL(path, options, expectedStatus) : undefined;
+        const body = options.body === undefined ? undefined : JSON.stringify(options.body);
+        if (policy) {
+            if (controller.signal.aborted) throw new ApiError('请求已取消。', 0, 0, 'cancelled');
+            if (policy.onDispatch() !== true) throw new ApiError('保存尝试已失效。', 0, 0, 'cancelled');
+            dispatched = true;
+        }
+        const response = await fetch(path, { method: options.method || 'GET', headers, body,
+            signal: controller.signal, cache: 'no-store', credentials: 'omit', ...(policy ? { redirect: 'error' as const } : {}) });
+        if (expectedURL) assertKnowledgeBasePatchSource(response, expectedURL);
         let data: unknown;
         try { data = await response.json(); }
         catch {
             if (controller.signal.aborted) throw new ApiError(timedOut ? '请求超时，请重试。' : '请求已取消。', 0, 0, timedOut ? 'timeout' : 'cancelled');
             throw new ApiError(httpMessage(response.status, 0), response.status, 0, 'contract');
+        }
+        if (!response.ok && policy) {
+            const evidence = knowledgeBasePatchRefusal(data, response.status);
+            if (!evidence) throw new ApiError('保存结果未确认，请先读取核对。', response.status, 0, 'contract');
+            const error = new ApiError(httpMessage(evidence.status, evidence.code), evidence.status, evidence.code);
+            recordKnowledgeBasePatchFailure(error, policy, path, evidence);
+            throw error;
         }
         if (!response.ok) {
             const code = isRecord(data) && isRecord(data.error) && typeof data.error.code === 'number' ? data.error.code : 0;
@@ -56,6 +139,12 @@ async function sendJson(path: string, options: RequestOptions, bearer?: string, 
         }
         return data;
     } catch (error) {
+        if (policy && !dispatched) {
+            const local = error instanceof ApiError ? error : new ApiError('保存请求尚未发送。', 0, 0, 'contract');
+            recordKnowledgeBasePatchFailure(local, policy, path, { phase: 'not-dispatched', status: local.status,
+                code: local.code, message: '保存请求尚未发送。' });
+            throw local;
+        }
         if (error instanceof ApiError) throw error;
         if (controller.signal.aborted) throw new ApiError(timedOut ? '请求超时，请重试。' : '请求已取消。', 0, 0, timedOut ? 'timeout' : 'cancelled');
         throw new ApiError('无法连接服务，请检查网络后重试。', 0, 0, 'network');
@@ -88,7 +177,12 @@ export async function refreshSingleFlight(snapshot: SessionSnapshot): Promise<vo
 /** 执行同源请求；仅受保护GET在401时刷新重试一次，epoch变化后拒绝晚到结果。@param path 固定API路径。@param options 请求配置。@param expectedStatus 可选成功状态，首次及GET重试均校验；旧调用不受影响，POST不重发。@returns 未可信JSON；失败保留原错误和取消清理语义，状态不匹配抛contract。 */
 export async function requestJson(path: string, options: RequestOptions = {}, expectedStatus?: number): Promise<unknown> {
     const initial = options.authenticated ? sessionAccess?.snapshot() : undefined;
-    if (options.authenticated && !initial) throw new ApiError('请先登录。', 401, 1001);
+    if (options.authenticated && !initial) {
+        const error = new ApiError('请先登录。', 401, 1001);
+        if (options.knowledgeBasePatch) recordKnowledgeBasePatchFailure(error, options.knowledgeBasePatch, path,
+            { phase: 'not-dispatched', status: 401, code: 1001, message: '保存请求尚未发送。' });
+        throw error;
+    }
     const signals = [options.signal, initial?.signal].filter((signal): signal is AbortSignal => !!signal);
     const controller = new AbortController();
     const abort = (): void => controller.abort();
@@ -98,6 +192,12 @@ export async function requestJson(path: string, options: RequestOptions = {}, ex
         let result: unknown;
         try { result = await sendJson(path, config, initial?.accessToken || options.bearer, expectedStatus); }
         catch (error) {
+            if (options.knowledgeBasePatch) {
+                if (controller.signal.aborted || !initial || sessionAccess?.snapshot()?.epoch !== initial.epoch) {
+                    throw new ApiError('会话已变更或请求已取消。', 0, 0, 'cancelled');
+                }
+                throw error;
+            }
             if (!(error instanceof ApiError) || error.status !== 401 || !initial || (options.method && options.method !== 'GET')) throw error;
             await refreshSingleFlight(initial);
             const current = sessionAccess?.snapshot();

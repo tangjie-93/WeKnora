@@ -6,6 +6,7 @@ from app.domain.knowledge_bases import (
     BODY_LIMIT,
     KNOWLEDGE_BASE_CREATE_PATH,
     is_knowledge_operation_path,
+    is_knowledge_resource_path,
 )
 
 
@@ -28,7 +29,9 @@ class KnowledgeBaseBodyLimitMiddleware:
             response = JSONResponse({"detail": "Method Not Allowed"}, status_code=405,
                                     headers={"Allow": "POST"})
             return await response(scope, receive, no_store_send)
-        if scope["path"] != KNOWLEDGE_BASE_CREATE_PATH or scope["method"] != "POST":
+        bounded_create = scope["path"] == KNOWLEDGE_BASE_CREATE_PATH and scope["method"] == "POST"
+        bounded_patch = scope["method"] == "PATCH" and is_knowledge_resource_path(scope["path"])
+        if not (bounded_create or bounded_patch):
             return await self.app(scope, receive, no_store_send)
         chunks = bytearray()
         while True:

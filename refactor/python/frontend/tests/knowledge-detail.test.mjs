@@ -11,7 +11,7 @@ import { computed, ref, createRenderer, nextTick } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 
 const directory = await mkdtemp(join(tmpdir(), 'weknora-kb-unit-'));
-const modules = ['api/client', 'api/auth', 'api/model-write-state', 'api/knowledge-bases', 'stores/session', 'hooks/useSession', 'hooks/useKnowledgeBaseDetail'];
+const modules = ['api/client', 'api/auth', 'api/model-write-state', 'api/knowledge-base-write-state', 'api/knowledge-bases', 'stores/session', 'hooks/useSession', 'hooks/useKnowledgeBaseDetail'];
 for (const name of modules) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     let output = ts.transpileModule(source, { compilerOptions: {

@@ -30,7 +30,7 @@ test('removes only the requested eyebrow, static capability notice and current-s
         '当前空间：', '空间 ID：', 'account.tenant.name', 'account.tenant.id']) {
         assert.ok(!template.includes(removed), removed);
     }
-    const toolbar = template.match(/<div class="knowledge-page__toolbar">([\s\S]*?)<\/div>\s*<\/div>/)?.[1];
+    const toolbar = header.match(/<template #actions>([\s\S]*?)<\/AppPageHeader>/)?.[1];
     assert.ok(toolbar);
     assert.doesNotMatch(toolbar, /<p\b|<span\b|<strong\b/);
     assert.match(toolbar, /class="knowledge-page__actions"/);
@@ -123,7 +123,7 @@ test('scoped Less keeps notice spacing, right-aligned controls and existing mobi
     });
     assert.deepEqual(compiled.errors, []);
     assert.match(compiled.code, /\.knowledge-page__notice[^}]+margin-bottom: 12px;/);
-    assert.match(compiled.code, /\.knowledge-page__toolbar[^}]+display: flex;[^}]+justify-content: flex-end;/);
-    assert.match(compiled.code, /\.knowledge-page__actions[^}]+flex-wrap: wrap;/);
-    assert.match(compiled.code, /@media \(max-width: 767px\)[\s\S]*?\.knowledge-page__toolbar[^}]+align-items: flex-start;[^}]+flex-direction: column;/);
+    assert.match(compiled.code, /\.knowledge-page[^}]+\.app-page-header[^}]+flex-wrap: wrap;[^}]+align-items: center;/);
+    assert.match(compiled.code, /\.knowledge-page__actions[^}]+display: flex;[^}]+flex-wrap: wrap;/);
+    assert.match(compiled.code, /@media \(max-width: 767px\)[\s\S]*?\.knowledge-page[^}]+\.app-page-header[^}]+align-items: flex-start;/);
 });

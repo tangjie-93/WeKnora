@@ -1,5 +1,7 @@
-import { ApiError, isRecord, requestJson } from './client';
-import type { CreateKnowledgeBaseInput, KnowledgeBaseCreator, KnowledgeBaseDetailView, KnowledgeBaseView } from '../types/knowledge-bases';
+import { ApiError, getKnowledgeBasePatchFailureEvidence, isRecord, requestJson } from './client';
+import type { KnowledgeBasePatchFailureEvidence } from '../types/auth';
+import type { CreateKnowledgeBaseInput, KnowledgeBaseCreator, KnowledgeBaseDetailView, KnowledgeBaseView,
+    KnowledgeBasePatchMappedFailure, PatchKnowledgeBaseInput } from '../types/knowledge-bases';
 
 /** 检查非负安全整数，避免错误计数或非有限数字进入界面。@param value 未可信字段。@returns 是否有效计数。 */
 function isCount(value: unknown): value is number {
@@ -133,4 +135,63 @@ export async function fetchKnowledgeBaseDetail(id: string, signal?: AbortSignal)
         }
         return value.data;
     } catch (error) { throw detailFailure(error); }
+}
+
+const mappedPatchFailures = new WeakMap<ApiError, KnowledgeBasePatchMappedFailure>();
+/** 校验编辑层真实记录及未被改动的安全错误属性；复制对象和公开码不构成证据。@param error 捕获错误。@param requestToken 当前尝试。@returns 匹配的只读记录。 */
+function mappedPatchFailure(error: unknown, requestToken: symbol): KnowledgeBasePatchMappedFailure | undefined {
+    if (!(error instanceof ApiError)) return undefined;
+    const record = mappedPatchFailures.get(error);
+    return record?.requestToken === requestToken && error.status === record.evidence.status
+        && error.code === record.evidence.code && error.message === record.errorMessage
+        && error.kind === record.errorKind ? record : undefined;
+}
+/** 仅同一请求私有响应记录可证明明确拒绝，公开 kind/status/code 不足以放行。@param error 编辑错误。@param requestToken 当前尝试令牌。@returns 是否持真实拒绝证据。 */
+export function isKnowledgeBasePatchRejection(error: unknown, requestToken: symbol): error is ApiError {
+    return mappedPatchFailure(error, requestToken)?.evidence.phase === 'response';
+}
+/** 独立识别本地预检或公共客户端未派发失败，不冒称服务器拒绝。@param error 编辑错误。@param requestToken 当前尝试令牌。@returns 是否证明未派发。 */
+export function isKnowledgeBasePatchNotDispatched(error: unknown, requestToken: symbol): boolean {
+    return mappedPatchFailure(error, requestToken)?.evidence.phase === 'not-dispatched';
+}
+/** 转换编辑错误且保留状态、应用码和类别；仅输出固定文案，不混用创建容量提示。@param error 捕获的请求错误。@returns 安全编辑错误，未知写由调用方先读取核对。 */
+function patchFailure(error: unknown, requestToken: symbol, path: string,
+    localEvidence?: Readonly<KnowledgeBasePatchFailureEvidence>): ApiError {
+    if (!(error instanceof ApiError)) return new ApiError('保存结果未确认，请先读取核对，不要重复提交。', 0, 0, 'network');
+    const evidence = localEvidence || getKnowledgeBasePatchFailureEvidence(error, requestToken, path);
+    let message = '保存结果未确认，请先读取核对，不要重复提交。';
+    if (evidence?.phase === 'not-dispatched') message = '保存请求尚未发送，请检查输入和当前会话后重试。';
+    else if (evidence?.phase === 'response') {
+        if (error.status === 400) message = error.code === 1010
+            ? '未保存：认证信息不符合要求，请重新登录。' : '未保存：请检查名称、描述或资源地址。';
+        else if (error.status === 401) message = '未保存：请先恢复会话并重新核对账户，不能直接重提。';
+        else if (error.status === 403) message = '未保存：当前账户没有编辑权限，请先刷新账户与权限。';
+        else message = '未保存：知识库不存在或当前空间不可访问，请返回列表。';
+    }
+    const mapped = new ApiError(message, error.status, error.code, error.kind);
+    if (evidence) mappedPatchFailures.set(mapped, Object.freeze({ requestToken, path,
+        evidence: Object.freeze({ ...evidence }), errorMessage: mapped.message, errorKind: mapped.kind }));
+    return mapped;
+}
+/** 单次发送基础字段 PATCH，复用通用超时及取消语义，绝不刷新重发写请求。@param id 原始完整 UUID。@param input 仅允许名称和描述。@param signal 取消接收而非回滚。@param requestToken 当前尝试唯一令牌。@param onDispatch 公共客户端唯一 fetch 前同步核对并标记派发。@returns 实际 200 且严格安全的详情；失败抛保留诊断属性的编辑错误。 */
+export async function patchKnowledgeBase(id: string, input: PatchKnowledgeBaseInput, signal: AbortSignal | undefined,
+    requestToken: symbol, onDispatch: () => boolean): Promise<KnowledgeBaseDetailView> {
+    const path = `/api/v1/knowledge-bases/${id}`;
+    try {
+        if (id.length !== 36 || !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)
+            || !isRecord(input) || Object.keys(input).some(key => !['name', 'description'].includes(key) || typeof input[key] !== 'string')) {
+            const error = new ApiError('知识库编辑输入不符合约定。', 400, 1000);
+            throw patchFailure(error, requestToken, path,
+                { phase: 'not-dispatched', status: 400, code: 1000, message: '保存请求尚未发送。' });
+        }
+        const value = await requestJson(path,
+            { method: 'PATCH', body: input, authenticated: true, signal, knowledgeBasePatch: { requestToken, onDispatch } }, 200);
+        if (!isRecord(value) || value.success !== true || !isKnowledgeBaseDetail(value.data, id)) {
+            throw new ApiError('知识库保存响应不符合约定。', 0, 0, 'contract');
+        }
+        return value.data;
+    } catch (error) {
+        if (mappedPatchFailure(error, requestToken)?.path === path) throw error;
+        throw patchFailure(error, requestToken, path);
+    }
 }

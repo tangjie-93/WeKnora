@@ -4,6 +4,7 @@ import type { QueryFunctionContext } from '@tanstack/vue-query';
 import { ApiError, configureSessionAccess, errorMessage } from '../api/client';
 import { fetchCurrentAccount, loginAccount, logoutAccount, refreshSession } from '../api/auth';
 import { clearModelWriteState } from '../api/model-write-state';
+import { clearKnowledgeBaseWriteState } from '../api/knowledge-base-write-state';
 import { useSessionStore } from '../stores/session';
 import type { CurrentAccount, CurrentAccountView, LoginInput, RegistrationNotice, SessionActions, SessionRuntimeOptions } from '../types/auth';
 
@@ -23,6 +24,7 @@ function getRuntime(): SessionRuntimeOptions {
 function clearAuthQueries(): void {
     const { queryClient } = getRuntime();
     clearModelWriteState();
+    clearKnowledgeBaseWriteState();
     for (const prefix of ['auth', 'knowledge-bases', 'models']) {
         void queryClient.cancelQueries({ queryKey: [prefix] }).catch(() => undefined);
         queryClient.removeQueries({ queryKey: [prefix] });

@@ -82,6 +82,18 @@ def find_visible_knowledge_base(connection, tenant_id: int, kb_id: str) -> dict 
     return dict(row) if row is not None else None
 
 
+def update_knowledge_base_basics(connection, tenant_id, kb_id, payload, now):
+    """Write only present basic fields and time, preserving even omitted SQL NULLs."""
+    result = connection.execute(
+        "UPDATE knowledge_bases SET name = CASE WHEN ? THEN ? ELSE name END, "
+        "description = CASE WHEN ? THEN ? ELSE description END, updated_at = ? "
+        "WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL AND is_temporary = 0",
+        ("name" in payload.model_fields_set, payload.name,
+         "description" in payload.model_fields_set, payload.description, now, tenant_id, kb_id))
+    if result.rowcount != 1:
+        raise storage_failure()
+
+
 def list_knowledge_bases(connection, tenant_id, user_id, creator):
     condition = ""
     parameters = [tenant_id]
@@ -178,6 +190,21 @@ def find_storage_backend(connection, tenant_id, *, backend_id=None, provider=Non
     return connection.execute(
         f"SELECT {columns} FROM storage_backends WHERE tenant_id = ? AND provider = ? "
         "AND legacy_alias = 1 AND deleted_at IS NULL", (tenant_id, provider)).fetchone()
+
+
+def insert_update_activity(connection, identity, kb, changed_fields):
+    """Insert a bounded update-only audit without descriptions, configs or request bodies."""
+    role = next(member["role"] for member in identity.memberships
+                if member["tenant_id"] == identity.tenant["id"])
+    fields = [field for field in ("name", "description") if field in changed_fields]
+    connection.execute(
+        "INSERT INTO audit_logs (tenant_id, actor_user_id, actor_role, action, target_type, target_id, "
+        "request_path, request_method, outcome, details, scope_type, scope_id, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        (identity.tenant["id"], identity.user["id"], role, "kb.updated", "knowledge_base", kb["id"],
+         f"/api/v1/knowledge-bases/{kb['id']}", "PATCH", "success",
+         json.dumps({"name": kb["name"][:255], "changed_fields": fields}), "knowledge_base", kb["id"],
+         kb["updated_at"]))
 
 
 def insert_activity(connection, identity, kb):

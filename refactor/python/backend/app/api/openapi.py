@@ -12,7 +12,7 @@ from app.api.schemas.auth import (
     RefreshRequest,
     RegisterRequest,
 )
-from app.api.schemas.knowledge_bases import CreateKnowledgeBaseRequest
+from app.api.schemas.knowledge_bases import CreateKnowledgeBaseRequest, PatchKnowledgeBaseRequest
 from app.domain.knowledge_bases import KNOWLEDGE_BASE_CREATE_PATH
 
 AUTH = "/api/v1/auth"
@@ -43,7 +43,8 @@ def _object(description: str, properties: dict[str, Any], optional: tuple[str, .
 def _build_request_schemas() -> dict[str, Any]:
     """Describe copies of the real validation schemas, not new runtime models."""
     schemas = {model.__name__: deepcopy(model.model_json_schema(mode="validation"))
-               for model in (RegisterRequest, LoginRequest, RefreshRequest, CreateKnowledgeBaseRequest)}
+               for model in (RegisterRequest, LoginRequest, RefreshRequest, CreateKnowledgeBaseRequest,
+                             PatchKnowledgeBaseRequest)}
     identifier = "禁止首尾空白及 Unicode 类别以 C 开头的字符；不自动规范化。"
     for name in ("RegisterRequest", "LoginRequest"):
         schema = schemas[name]
@@ -75,6 +76,19 @@ def _build_request_schemas() -> dict[str, Any]:
         description="仅接受空字符串或 document，输出统一为 document。", enum=["", "document"])
     for key, label in (("embedding_model_id", "嵌入"), ("summary_model_id", "摘要")):
         create["properties"][key].update(description=f"{label}模型标识，本轮仅接受空字符串。", enum=[""])
+    patch = schemas["PatchKnowledgeBaseRequest"]
+    patch["description"] = (
+        "仅两个可省略的严格字符串字段；显式 null、未知字段、重复键与非法 Unicode 均拒绝。"
+        "省略保留存储原值（包括历史 NULL）；空描述清空；空对象仍更新时间并审计。")
+    patch["properties"] = {
+        "name": _field("string", "按 Go GO_WHITESPACE 去首尾空白后须为 1–255 个 Unicode 码点；"
+                       "名称可重复，上限作用于处理后值而非原始填充空白。",
+                       **{"x-min-length-after-go-whitespace-trim": 1,
+                          "x-max-length-after-go-whitespace-trim": 255}),
+        "description": _field("string", "0–4000 个 Unicode 码点，保留换行及空白；空字符串清空。",
+                              maxLength=4000),
+    }
+    patch.pop("required", None)
     return schemas
 
 
@@ -465,6 +479,7 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
         "embedding_model_id": "", "summary_model_id": ""}
     _add_error_metadata(operations)
     operations[KNOWLEDGE_DETAIL, "get"] = _build_detail_operation(tenant, no_store, examples)
+    operations[KNOWLEDGE_DETAIL, "patch"] = _build_patch_operation(tenant, no_store, examples)
     return operations
 
 
@@ -511,12 +526,12 @@ def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
         response["content"]["application/json"]["schema"] = _ref("KnowledgeDetailError")
         responses[status] = response
     responses["405"] = {
-        "description": "普通单段详情仅注册 GET，其他方法（含 HEAD/OPTIONS）返回框架式错误，无业务码。"
+        "description": "普通单段资源仅注册 GET/PATCH，其他方法（含 HEAD/OPTIONS）返回框架式错误，无业务码。"
         "精确 /api/v1/knowledge-bases/create 是保留创建路径，其全部非 POST 方法改为 Allow: POST；"
         "该保留路径不是详情读取操作，不因动态路由或 UUID 校验而接管。",
         "headers": {**deepcopy(no_store), "Allow": {
-            "description": "普通详情错误方法精确为 GET；精确保留 /create 的非 POST 方法精确为 POST。",
-            "schema": {"type": "string", "const": "GET"}, "example": "GET",
+            "description": "普通单段错误方法精确为 GET, PATCH；精确保留 /create 非 POST 方法精确为 POST。",
+            "schema": {"type": "string", "const": "GET, PATCH"}, "example": "GET, PATCH",
         }},
         "content": {"application/json": {
             "schema": _object("框架方法拒绝，不含 success/error 或业务码。", {
@@ -540,14 +555,15 @@ def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
             "（含 GET/HEAD/OPTIONS/PUT/PATCH/DELETE/TRACE 及扩展方法）在鉴权、查询、标识验证、"
             "正文读取与下游路由前统一 405 {detail:\"Method Not Allowed\"}、精确 Allow: POST 及 no-store。"
             "POST /create 保持既有创建合同；不增加保留路径 GET/HEAD/OPTIONS 或全方法占位操作。"
-            "其他单段详情错误方法为 405、Allow: GET（含 HEAD/OPTIONS，不自动支持 HEAD）；"
+            "其他单段资源错误方法为 405、Allow: GET, PATCH（含 HEAD/OPTIONS，不自动支持 HEAD）；"
             "普通非法标识（如 /not-a-uuid、/CREATE）的 GET 仍为 400/1000，无凭据可先 401，"
             "不是方法错误。HEAD 无响应正文遵循服务端协议层规则。"
             "尾斜杠和嵌套未注册路径保留框架 404 {detail:\"Not Found\"}，不是业务资源 404，"
             "不改变 redirect_slashes=false。所有详情成功和错误均 Cache-Control: no-store。"
             "跨空间、缺失、删除和临时资源统一 404/1003 knowledge base not found，不全局探测存在性；"
             "这是与原版存在但未授权时可返回 403/1002 的明确差异。"
-            "本轮排除组织共享、共享智能体、接口密钥、模型绑定、上传、编辑删除和问答，不声称完整兼容。"
+            "现已通过 PATCH 提供名称和描述基础编辑；仍排除组织共享、共享智能体、接口密钥、模型绑定、"
+            "上传、删除和问答，不声称完整兼容。"
             "公开字段集合有意等同当前列表，但不是列表缓存；仅当前已授权单资源复用限定聚合，"
             "最多既有 5 批查询，真实富化文档/分块/处理中/分享数量、当前用户置顶及可得创建者名。"
             "此列表式富化是相对原版详情的局部扩展；失败不以零值降级，不作列表容量探测。"
@@ -567,6 +583,90 @@ def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
         }, deepcopy(tenant)],
         "responses": responses,
     }
+
+
+def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
+                           examples: dict[str, Any]) -> dict[str, Any]:
+    """Add the two-field write contract without changing existing operation metadata."""
+    operation = _build_detail_operation(tenant, no_store, examples)
+    operation["summary"] = "编辑知识库名称与描述"
+    operation["description"] = (
+        "仅修改当前空间可见知识库的名称和描述，不是完整配置更新。仅有效访问令牌，不接受接口密钥；"
+        "Authorization: Bearer <access> 须恰好两段，方案名大小写不敏感，最多 4096 个 UTF-8 字节；"
+        "Authorize 只输入令牌，不手写 Bearer 前缀。X-Tenant-ID 仅核对当前空间，不切换空间或授予权限。"
+        "真实令牌、撤销、启用用户、当前空间、有效成员、可见资源及写入共用单连接 BEGIN IMMEDIATE 短事务。"
+        "先按可信空间查询未删除且非临时资源，再检查当前匹配成员：owner/admin 可改任意可见库；"
+        "contributor 仅可改 creator_id 非空且等于本人的库；viewer 包括已降权创建者一律拒绝。"
+        "历史空创建者仅 owner/admin 可改；系统管理员标记不绕过成员关系。跨空间、删除、临时和缺失统一"
+        "404/1003 knowledge base not found，不作全局存在性探测。"
+        "标识为完整带连字符 UUID，不裁剪或转换大小写，按原文本精确查询；拒绝全部解析出的查询项，"
+        "含重复、空值、creator/agent_id/agent_source_tenant_id，单独空查询标记可视为无参数。"
+        "仅 application/json，媒体类型取分号前部分去首尾空白后大小写不敏感匹配。UTF-8 单个 JSON 对象；"
+        "拒绝顶层 null/数组、重复键、非有限常量、孤立代理码点、尾随数据、未知字段和显式 null/非字符串。"
+        "只有 name/description 可省略；省略保留原始存储值，包括历史 description NULL；描述不裁剪，空字符串清空。"
+        "name 按 GO_WHITESPACE 去边缘空白后为 1–255 个 Unicode 码点，description 为 0–4000 个码点，名称可重复。"
+        "空对象和同值补丁也更新时间并审计；缺省字段不参与回写，未出现描述不会把 NULL 改为空字符串。"
+        "授权后先检查原始配置：损坏为 500/1007，合法但超支持子集为 503/1008，不修复或默认化存储配置，"
+        "不回显秘密。固定参数 CASE UPDATE 只改出现的基础字段和 updated_at；归属、配置、关联、计数保持。"
+        "事务内真实重新读取并以至多既有 5 批元数据查询富化统计、个人置顶和可得创建者名；安全详情投影成功后才提交。"
+        "提交前异常回滚；提交后以可信空间/用户/当前成员角色独立最佳努力记录 kb.updated，"
+        "审计仅有有界名称和按 name,description 排序的实际 changed_fields，不记录正文、描述或配置。"
+        "空补丁/同值补丁的 changed_fields 为空，历史 NULL 与空描述比较相同；审计失败不反转成功，不重试业务写。"
+        "只以实际 200、success=true 及合法安全详情单对象确认成功；客户端随后独立 GET 核对持久化。"
+        "无 ETag/版本号、If-Match、幂等键或 409 协议；每个出现字段最后提交者覆盖，不声称原版有乐观锁。"
+        "禁止自动重发 PATCH，包括 401；超时、断线、取消、5xx 或响应合同失配均视为结果未确认，先 GET 核对。"
+        "GET 只证明读取时的值，不证明超时写未执行或迟到写不会完成，字段相等也不证明属于本次写。"
+        "确认 200 后读取失败属于已保存但未读，不是保存失败；只重试读取，重新编辑必须是明确的新意图。"
+        "正文按真实流块累计最多 1048576 字节，不信任 Content-Length；超限为 400/1000 而非 413，断开停止处理。"
+        "限额先于认证头和完整身份校验；随后依次提取 Bearer/空间头、拒绝查询、校验标识、媒体类型、正文，"
+        "再验证服务身份/资源/权限；畸形输入不保证认证优先，但无效身份不会读取资源。"
+        "限额仅既有 POST /create 与非保留非空单段 PATCH；坏 UUID PATCH 也先限额，"
+        "普通 GET、错方法、集合 PATCH、尾斜杠和嵌套不缓冲。精确小写解码 /api/v1/knowledge-bases/create "
+        "全部非 POST（含 PATCH/HEAD/OPTIONS/TRACE 及扩展方法）在 receive/鉴权/下游前统一框架 405、"
+        "Allow: POST、no-store；普通单段错方法为 405、Allow: GET, PATCH，不自动开放 HEAD/OPTIONS。"
+        "非保留坏标识的 GET/PATCH 是 400/1000（无凭据可先 401），/CREATE 不等于保留 create。"
+        "尾斜杠/嵌套维持 redirect_slashes=false 的框架 404 {detail:\"Not Found\"}，无业务码；"
+        "HEAD 无正文由协议层保证。所有业务成功/失败 no-store；不新增 413/422/429/409、限流桶或模型调用。"
+        "旧 GET、列表、POST /create、认证及模型运行合同保持；不提供删除、上传、置顶或任意配置写入。"
+    )
+    operation["requestBody"] = {
+        "required": True,
+        "description": "最多 1 MiB 的严格 JSON 两字段部分更新；两字段均可省略但不允许 null。",
+        "content": {"application/json": {
+            "schema": _ref("PatchKnowledgeBaseRequest"),
+            "examples": {
+                "basics": {"summary": "同时修改名称与描述", "value": {"name": "虚构更新名称", "description": "新版描述"}},
+                "nameOnly": {"summary": "省略描述保留原值", "value": {"name": "虚构更新名称"}},
+                "clearDescription": {"summary": "空描述清空，名称保留", "value": {"description": ""}},
+                "empty": {"summary": "空补丁仍更新时间并审计", "value": {}},
+            },
+        }},
+    }
+    responses = operation["responses"]
+    responses["200"]["description"] = "实际 200 才确认提交；data 为事务内真实读回并富化的严格安全详情。"
+    success_example = deepcopy(examples["KnowledgeDetailSuccess"])
+    success_example["data"].update(name="虚构更新名称", description="新版描述", updated_at="2026-01-01T00:00:01Z")
+    responses["200"]["content"]["application/json"]["examples"] = {
+        "success": {"summary": "完整虚构更新读回；统计、置顶及创建者保持", "value": success_example}}
+    bad = {
+        "mediaType": (1000, "Content-Type must be application/json"),
+        "unsupportedFields": (1000, "Unsupported knowledge base fields"),
+        "emptyName": (1000, "name cannot be empty"),
+        "longName": (1000, "Knowledge base name exceeds 255 characters"),
+        "longDescription": (1000, "Knowledge base description exceeds 4000 characters"),
+        "bodyTooLarge": (1000, "Knowledge base request body exceeds 1 MiB"),
+    }
+    responses["400"]["description"] = (
+        "非法标识、任意查询、媒体类型、未知字段、严格 JSON/类型/Unicode、名称/描述边界或流式超限为 1000；"
+        "认证头边界保留 1010。所有固定消息见命名示例；无 413/422。")
+    responses["400"]["content"]["application/json"]["examples"].update(
+        _error_response("", bad)["content"]["application/json"]["examples"])
+    responses["403"]["description"] = "当前空间/成员不可用或空间头不匹配；可见资源另须满足成员/创建者写权限矩阵。"
+    responses["403"]["content"]["application/json"]["examples"].update(
+        _error_response("", {"updateDenied": (1002, "Knowledge base update is not permitted")})[
+            "content"]["application/json"]["examples"])
+    responses["500"]["description"] = "损坏存储、更新/真实读回/聚合/安全投影/提交失败或未预期异常；不输出内部细节。"
+    return operation
 
 
 def _add_error_metadata(operations: dict[tuple[str, str], dict[str, Any]]) -> None:
@@ -664,7 +764,7 @@ def build_openapi(application: FastAPI) -> dict[str, Any]:
         external_docs=application.openapi_external_docs,
     ))
     overview = (
-        "当前仅提供账户与认证、当前空间的空文档知识库创建与列表、知识库只读详情，以及 HTTP 存活检查，共九个操作。"
+        "当前提供账户与认证、当前空间的空文档知识库创建与列表、独立详情与名称描述基础编辑，以及 HTTP 存活检查。"
         "不提供文档上传、模型调用、检索、空间切换或依赖就绪检查；兼容配置与能力标记不代表引擎已就绪。\n\n"
         "所有示例均为固定虚构数据；示例令牌不可用，秘密字段为空。Authorize 只输入令牌，不手写 Bearer 前缀。"
         "认证和知识库成功及失败均有 Cache-Control: no-store，认证 429 另有 Retry-After: 60。"

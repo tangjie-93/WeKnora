@@ -109,7 +109,7 @@ def test_docs_and_ten_operations_never_access_database_or_secrets(tmp_path, monk
         ("/api/v1/auth/refresh", "post"), ("/api/v1/auth/me", "get"),
         ("/api/v1/auth/logout", "post"), ("/api/v1/knowledge-bases", "get"),
         ("/api/v1/knowledge-bases/create", "post"), ("/api/v1/knowledge-bases/{id}", "get"),
-        ("/api/v1/models", "get"),
+        ("/api/v1/knowledge-bases/{id}", "patch"), ("/api/v1/models", "get"),
         ("/api/v1/models/save", "post"), ("/api/v1/models", "post"),
         ("/api/v1/models/providers", "get"), ("/api/v1/models/providers/{provider}", "get"),
         ("/api/v1/models/{model_id}/credentials", "put"),
@@ -146,3 +146,37 @@ def test_schema_detail_addition_preserves_every_previous_operation_and_component
     assert len(current["components"]["schemas"]) > len(baseline["components"]["schemas"])
     assert "Authorize" in current["info"]["description"]
     assert "登录" in current["info"]["description"]
+
+
+def test_patch_metadata_preserves_head_operations_and_optional_nonnull_schema(docs_app):
+    from app.api.model_openapi import install_model_openapi
+    root = Path(__file__).resolve().parents[4]
+    source = subprocess.check_output(
+        ["git", "show", "d556ffb:refactor/python/backend/app/api/openapi.py"], cwd=root, text=True)
+    namespace = {"__name__": "head_openapi_baseline"}
+    exec(compile(source, "head_openapi_baseline", "exec"), namespace)
+    current = deepcopy(docs_app.openapi())
+    docs_app.openapi_schema = None
+    namespace["install_openapi"](docs_app)
+    install_model_openapi(docs_app)
+    baseline = docs_app.openapi()
+    resource = "/api/v1/knowledge-bases/{id}"
+    for path, operations in baseline["paths"].items():
+        for method, operation in operations.items():
+            if path == resource and method == "patch":
+                continue
+            observed = deepcopy(current["paths"][path][method])
+            if path == resource and method == "get":
+                observed["description"] = operation["description"]
+                observed["responses"]["405"]["description"] = operation["responses"]["405"]["description"]
+                observed["responses"]["405"]["headers"]["Allow"] = operation["responses"]["405"]["headers"]["Allow"]
+            assert observed == operation
+    for name, component in baseline["components"]["schemas"].items():
+        assert current["components"]["schemas"][name] == component
+    patch = current["paths"][resource]["patch"]
+    assert set(patch["responses"]) == {"200", "400", "401", "403", "404", "405", "500", "503"}
+    schema = current["components"]["schemas"]["PatchKnowledgeBaseRequest"]
+    assert schema.get("required", []) == [] and schema["additionalProperties"] is False
+    assert set(schema["properties"]) == {"name", "description"}
+    assert all(v["type"] == "string" and "default" not in v for v in schema["properties"].values())
+    assert current["paths"][resource]["get"]["responses"]["405"]["headers"]["Allow"]["schema"]["const"] == "GET, PATCH"

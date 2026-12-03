@@ -1,20 +1,20 @@
 <template>
     <el-dialog :model-value="modelValue" class="create-knowledge-base-dialog" title="创建空知识库" width="min(520px, calc(100vw - 24px))" @update:model-value="updateVisibility" @open="focusName">
-        <el-alert title="只创建空文档知识库，模型未配置、向量引擎不可用；暂不支持上传或问答。" type="info" :closable="false" show-icon />
-        <el-form class="create-knowledge-base-dialog__form" label-position="top" @submit.prevent="handleSubmit">
+        <p class="create-knowledge-base-dialog__notice">创建空知识库，暂不支持模型绑定、上传或问答。</p>
+        <el-form class="create-knowledge-base-dialog__form" label-position="top" novalidate @submit.prevent="handleSubmit">
             <el-form-item label="名称" for="knowledge-base-name" :error="nameError" required>
                 <el-input id="knowledge-base-name" v-model="name" autocomplete="off" :disabled="isSubmitting || isLocallySubmitting" aria-describedby="knowledge-base-name-help" />
-                <small id="knowledge-base-name-help">去除两端空白后 {{ nameLength }} / 255 个字符，内部空白保留。</small>
+                <small id="knowledge-base-name-help">名称，最多 {{ KNOWLEDGE_BASE_FORM_NAME_LIMIT }} 个字符。{{ nameLength }} / {{ KNOWLEDGE_BASE_FORM_NAME_LIMIT }}</small>
             </el-form-item>
             <el-form-item label="描述" for="knowledge-base-description" :error="descriptionError">
                 <el-input id="knowledge-base-description" v-model="description" type="textarea" :rows="4" :disabled="isSubmitting || isLocallySubmitting" aria-describedby="knowledge-base-description-help" />
-                <small id="knowledge-base-description-help">{{ descriptionLength }} / 4000 个字符，描述原样保存。</small>
+                <small id="knowledge-base-description-help">最多 {{ KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT }} 个字符，可换行。{{ descriptionLength }} / {{ KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT }}</small>
             </el-form-item>
             <el-alert v-if="submitError" :title="submitError" type="warning" :closable="false" show-icon />
-            <p class="create-knowledge-base-dialog__notice">关闭只停止接收或隐藏页面，不保证撤销服务端创建。结果未确认时，请先刷新列表核对，不要重复提交。</p>
+            <p class="create-knowledge-base-dialog__notice">提交后关闭不会撤销创建。</p>
             <div class="create-knowledge-base-dialog__actions">
                 <el-button @click="updateVisibility(false)">{{ isSubmitting || isLocallySubmitting ? '关闭' : '取消' }}</el-button>
-                <el-button native-type="submit" type="primary" :loading="isSubmitting || isLocallySubmitting" :disabled="!canCreate || isSubmitting || isLocallySubmitting">创建知识库</el-button>
+                <el-button native-type="submit" type="primary" :loading="isSubmitting || isLocallySubmitting" :disabled="!canCreate || isSubmitting || isLocallySubmitting || !!nameValidationError || !!descriptionValidationError">创建知识库</el-button>
             </div>
         </el-form>
     </el-dialog>
@@ -22,6 +22,7 @@
 
 <script setup lang="ts">
 import type { CreateKnowledgeBaseDialogEmits, CreateKnowledgeBaseDialogProps } from '../../../types/knowledge-bases';
+import { KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT, KNOWLEDGE_BASE_FORM_NAME_LIMIT } from '../../../types/knowledge-bases';
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue';
 
 const props = defineProps<CreateKnowledgeBaseDialogProps>();
@@ -37,8 +38,14 @@ const GO_EDGE_WHITESPACE = /^\p{White_Space}+|\p{White_Space}+$/gu;
 const normalizedName = computed(() => name.value.replace(GO_EDGE_WHITESPACE, ''));
 const nameLength = computed(() => Array.from(normalizedName.value).length);
 const descriptionLength = computed(() => Array.from(description.value).length);
-const nameError = computed(() => !hasValidated.value ? '' : !normalizedName.value ? '名称去除两端空白后不能为空。' : nameLength.value > 255 ? '名称不能超过 255 个字符。' : '');
-const descriptionError = computed(() => hasValidated.value && descriptionLength.value > 4000 ? '描述不能超过 4000 个字符。' : '');
+/** 名称错误是按钮与提交共用的实际校验，不以首次提交提示状态放宽限制。@returns 安全字段错误。 */
+const nameValidationError = computed(() => !normalizedName.value ? '名称不能为空。'
+    : nameLength.value > KNOWLEDGE_BASE_FORM_NAME_LIMIT ? `名称不能超过 ${KNOWLEDGE_BASE_FORM_NAME_LIMIT} 个字符。` : '');
+/** 描述允许空串和换行，按钮与回车共用码点上限。@returns 安全字段错误。 */
+const descriptionValidationError = computed(() => descriptionLength.value > KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT
+    ? `描述不能超过 ${KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT} 个字符。` : '');
+const nameError = computed(() => hasValidated.value ? nameValidationError.value : '');
+const descriptionError = computed(() => hasValidated.value ? descriptionValidationError.value : '');
 
 /** 同步弹窗显隐；关闭不表示服务端回滚。@param visible 目标可见状态。 */
 function updateVisibility(visible: boolean): void {
@@ -55,7 +62,7 @@ async function focusName(): Promise<void> {
 async function handleSubmit(): Promise<void> {
     if (isLocallySubmitting.value || props.isSubmitting || !props.canCreate) return;
     hasValidated.value = true;
-    if (nameError.value || descriptionError.value) return;
+    if (nameValidationError.value || descriptionValidationError.value) return;
     isLocallySubmitting.value = true;
     const generation = draftGeneration;
     try {

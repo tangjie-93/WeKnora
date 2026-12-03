@@ -1,6 +1,6 @@
 import type { ComputedRef, Ref } from 'vue';
 import type { UseQueryReturnType } from '@tanstack/vue-query';
-import type { CurrentAccountView } from './auth';
+import type { ApiFailureKind, CurrentAccountView, KnowledgeBasePatchFailureEvidence } from './auth';
 import type { ApiError } from '../api/client';
 
 export type KnowledgeBaseCreator = 'all' | 'mine' | 'others';
@@ -152,3 +152,112 @@ export interface KnowledgeBaseDetailRetryAttempt {
     started: boolean;
 }
 export type KnowledgeBaseDetailContext = readonly [KnowledgeBaseDetailQueryKey, boolean];
+
+export interface PatchKnowledgeBaseInput { name?: string; description?: string }
+export type KnowledgeBaseEditPhase = 'idle' | 'editing' | 'saving' | 'verifying'
+    | 'rejected' | 'uncertain' | 'saved-unread' | 'verified';
+export interface KnowledgeBaseEditDraft { name: string; description: string }
+export interface UseKnowledgeBaseEditOptions {
+    resourceID: ComputedRef<string>;
+    account: CurrentAccountView['account'];
+    accountQuery: CurrentAccountView['query'];
+    detail: ComputedRef<KnowledgeBaseDetailView | undefined>;
+    detailStatus: ComputedRef<KnowledgeBaseDetailStatus>;
+    isDetailRetrying: Readonly<Ref<boolean>>;
+    retryDetail: () => Promise<void>;
+}
+export interface UseKnowledgeBaseEditReturn {
+    isOpen: Readonly<Ref<boolean>>;
+    canEdit: Readonly<Ref<boolean>>;
+    isSubmitting: Readonly<Ref<boolean>>;
+    isVerifying: Readonly<Ref<boolean>>;
+    canSubmit: Readonly<Ref<boolean>>;
+    phase: Readonly<Ref<KnowledgeBaseEditPhase>>;
+    message: Readonly<Ref<string>>;
+    draft: Ref<KnowledgeBaseEditDraft>;
+    nameError: Readonly<Ref<string>>;
+    descriptionError: Readonly<Ref<string>>;
+    nameLength: Readonly<Ref<number>>;
+    descriptionLength: Readonly<Ref<number>>;
+    open: () => Promise<void>;
+    close: () => void;
+    submit: () => Promise<void>;
+    verify: () => Promise<void>;
+    acknowledgeVerification: () => void;
+}
+export interface EditKnowledgeBaseDialogProps { editor: UseKnowledgeBaseEditReturn }
+export interface KnowledgeBaseEditOwnership {
+    epoch: number;
+    userID: string;
+    tenantID: number;
+    resourceID: string;
+    contextGeneration: number;
+    draftGeneration: number;
+}
+export type KnowledgeBaseWriteStatus = 'pending' | 'uncertain' | 'committed-unread';
+export interface KnowledgeBaseWriteRecord { token: symbol; state: KnowledgeBaseWriteStatus }
+export interface KnowledgeBaseEditAttempt {
+    owner: KnowledgeBaseEditOwnership;
+    token: symbol;
+    ownerKey: string;
+    controller: AbortController;
+    dispatched: boolean;
+    committed: boolean;
+    registryToken?: symbol;
+}
+export interface KnowledgeBaseEditVerification {
+    owner: KnowledgeBaseEditOwnership;
+    attemptToken: symbol;
+    registryToken: symbol;
+    result: KnowledgeBaseDetailResult;
+}
+export type KnowledgeBaseEditContext = readonly [string, boolean, string, boolean];
+/** 编辑层只保存来自原请求或本地预检的绑定证据，不复制原始响应。 */
+export interface KnowledgeBasePatchMappedFailure {
+    readonly requestToken: symbol;
+    readonly path: string;
+    readonly evidence: Readonly<KnowledgeBasePatchFailureEvidence>;
+    readonly errorMessage: string;
+    readonly errorKind: ApiFailureKind;
+}
+
+/** 列表选择只持有资源与本地归属，不保存列表实体、详情或草稿。 */
+export interface KnowledgeBaseListSelection {
+    readonly token: symbol;
+    readonly resourceID: string;
+    readonly epoch: number;
+    readonly userID: string;
+    readonly tenantID: number;
+    readonly creator: KnowledgeBaseCreator;
+    readonly contextGeneration: number;
+}
+export interface KnowledgeBaseActionsMenuProps {
+    resourceID: string;
+    name: string;
+    canEdit: boolean;
+    active: boolean;
+}
+export interface KnowledgeBaseActionsMenuEmits {
+    edit: [resourceID: string, trigger: HTMLButtonElement];
+    triggerChange: [resourceID: string, trigger: HTMLButtonElement | undefined];
+}
+export interface KnowledgeBaseListEditorHostProps {
+    selection: Readonly<KnowledgeBaseListSelection>;
+    isSelectionCurrent: (selection: Readonly<KnowledgeBaseListSelection>) => boolean;
+    refreshList: (selection: Readonly<KnowledgeBaseListSelection>) => Promise<boolean>;
+}
+export interface KnowledgeBaseListEditorHostEmits {
+    release: [token: symbol, feedback: string];
+}
+/** 返焦回执仅可供已接纳的当次关闭使用，不能按卡片位置返焦。 */
+export interface KnowledgeBaseListFocusReceipt {
+    readonly selection: Readonly<KnowledgeBaseListSelection>;
+    readonly selectionSequence: number;
+    readonly contextGeneration: number;
+    readonly allowed: boolean;
+}
+
+/** 创建与编辑界面的名称码点上限，不改变后端历史接口合同。 */
+export const KNOWLEDGE_BASE_FORM_NAME_LIMIT = 50;
+/** 创建与编辑界面的描述码点上限，不裁切历史未改字段。 */
+export const KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT = 500;
