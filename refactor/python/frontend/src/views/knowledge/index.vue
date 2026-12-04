@@ -324,7 +324,7 @@ async function refreshSelectedList(selection: Readonly<KnowledgeBaseListSelectio
       if (event.query !== query) return;
       if (!ownsRefresh() || cache.find({ queryKey: key, exact: true }) !== query
         || event.query.queryKey.length !== key.length
-        || event.query.queryKey.some((part, index) => part !== key[index])) { invalid = true; return; }
+        || event.query.queryKey.some((part: unknown, index: number) => part !== key[index])) { invalid = true; return; }
       if (event.type === "removed") { invalid = true; return; }
       const state = query.state;
       if (state.errorUpdateCount !== baseErrorCount || state.dataUpdateCount < baseSuccessCount) {

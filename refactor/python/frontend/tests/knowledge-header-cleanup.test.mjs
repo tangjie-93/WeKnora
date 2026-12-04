@@ -55,13 +55,14 @@ test('preserves heading, creation, filter, cards, recovery, permissions and expl
         '@click="signOut"', '知识库列表读取失败，不代表空间为空',
         'aria-label="当前空间知识库列表"', 'v-for="item in items"', ':key="item.id"',
         'class="knowledge-page__item"', '{{ item.name }}', '模型未配置', '向量引擎不可用',
-        'class="knowledge-page__metadata"', 'class="knowledge-page__counts"',
+        'class="knowledge-page__card-link"', 'class="knowledge-page__counts"',
         '<el-collapse class="knowledge-page__explanation"',
         '<el-collapse-item title="本次操作如何工作？" name="call-chain"',
         '<KnowledgeOperationFlow />',
     ]) assert.ok(template.includes(retained), retained);
     assert.equal((template.match(/<KnowledgeOperationFlow\b/g) || []).length, 1);
-    assert.equal((template.match(/class="knowledge-page__notice"/g) || []).length, 1);
+    assert.equal((template.match(/class="knowledge-page__notice"/g) || []).length, 2);
+    assert.match(template, /v-if="editFeedback"/);
 });
 
 function pageScript() {
@@ -73,12 +74,12 @@ function pageScript() {
     const creator=ref('all'), canCreate=ref(true), isSubmitting=ref(false), account=ref({user:{id:'u'},tenant:{id:1}});
     const calls=[], messages=[]; let cleared=0, reject=false;
     const scope=effectScope();
-    const evaluate = new Function('computed','ref','watch','useRoute','useRouter','ElMessage',
+    const evaluate = new Function('computed','ref','watch','useRoute','useRouter','ElMessage','shallowRef','useSessionStore','useQueryClient','document','onBeforeUnmount','toRaw',
         'useKnowledgeBases','useSession',compiled+'; return { creator,routeCreator,restoreCreator,syncCreatorQuery,openCreateDialog,isDialogOpen };');
     const state=scope.run(()=>evaluate(computed,ref,watch,()=>route,()=>({replace:async target=>{
         calls.push(target);if(reject)throw Error('controlled navigation failure');route.query=target.query;
-    }}),{error:value=>messages.push(value)},()=>({account,creator,canCreate,isSubmitting,
-        clearDraftState:()=>cleared++,accountQuery:{},listQuery:{},items:ref([]),submit(){},submitError:ref(''),retryList(){}}),()=>({signOut(){},isLoggingOut:ref(false)})));
+    }}),{error:value=>messages.push(value)},ref,()=>({epoch:1,accessToken:'synthetic',pendingLogout:false}),()=>({getQueryState:()=>undefined}),{addEventListener(){},removeEventListener(){}},()=>{},value=>value,()=>({account,creator,canCreate,isSubmitting,
+        clearDraftState:()=>cleared++,accountQuery:{isSuccess:ref(false),isFetching:ref(false)},listQuery:{status:ref('pending'),fetchStatus:ref('idle'),data:ref([]),dataUpdatedAt:ref(0),error:ref(null),errorUpdatedAt:ref(0)},items:ref([]),submit(){},submitError:ref(''),retryList(){}}),()=>({signOut(){},isLoggingOut:ref(false)})));
     return { ...state,route,canCreate,isSubmitting,account,calls,messages,scope,
         get cleared(){return cleared;},failNavigation(){reject=true;} };
 }

@@ -31,14 +31,12 @@
             <p v-else>已读取当前空间的知识库详情。</p>
         </div>
         <KnowledgeBaseDetailContent v-if="!isAccountLoading && account && isValidResourceID && status === 'success' && detail" :detail="detail" />
-        <el-collapse class="knowledge-detail-page__explanation">
-            <el-collapse-item title="本次操作如何工作？" name="detail-call-chain">
-                <p>以下是静态代码调用关系说明，不是实时运行追踪。</p>
-                <p>列表真实 ID／当前地址 → 当前 me 账户与空间验证 → useKnowledgeBaseDetail → fetchKnowledgeBaseDetail → GET /api/v1/knowledge-bases/{id} → handler → service 授权 → repository 限定空间读取与统计 → 安全投影 → 只读展示。</p>
-                <p>刷新时先恢复当前身份再读取详情，不用列表缓存替代；返回只进入固定知识库列表并保留合法的创建者筛选。</p>
-                <p>本页仅展示真实数据，不开放模型绑定、上传、删除或问答；静态说明不代表测试已通过或模型已就绪。</p>
-            </el-collapse-item>
-        </el-collapse>
+        <AppExplanationPanel class="knowledge-detail-page__explanation" title="本次操作如何工作？" name="detail-call-chain">
+            <p>以下是静态代码调用关系说明，不是实时运行追踪。</p>
+            <p>列表真实 ID／当前地址 → 当前 me 账户与空间验证 → useKnowledgeBaseDetail → fetchKnowledgeBaseDetail → GET /api/v1/knowledge-bases/{id} → handler → service 授权 → repository 限定空间读取与统计 → 安全投影 → 只读展示。</p>
+            <p>刷新时先恢复当前身份再读取详情，不用列表缓存替代；返回只进入固定知识库列表并保留合法的创建者筛选。</p>
+            <p>本页仅展示真实数据，不开放模型绑定、上传、删除或问答；静态说明不代表测试已通过或模型已就绪。</p>
+        </AppExplanationPanel>
     </section>
 </template>
 
@@ -47,6 +45,7 @@ import type { KnowledgeBaseCreator } from '../../../types/knowledge-bases';
 import { computed } from 'vue';
 import { RouterLink, useRoute } from 'vue-router';
 import AppPageHeader from '../../../components/layout/AppPageHeader.vue';
+import AppExplanationPanel from '../../../components/layout/AppExplanationPanel.vue';
 import KnowledgeBaseDetailContent from '../components/KnowledgeBaseDetailContent.vue';
 import { errorMessage } from '../../../api/client';
 import { useKnowledgeBaseDetail } from '../../../hooks/useKnowledgeBaseDetail';
@@ -101,7 +100,7 @@ const detailErrorMessage = computed(() => {
         & :deep(.el-alert__content) { min-width: 0; }
     }
     &__actions { display: flex; flex-wrap: wrap; gap: 8px; }
-    &__explanation { margin-top: 16px; color: var(--el-text-color-secondary); line-height: 1.7; }
+    &__explanation { margin-top: 16px; }
 
     @media (max-width: 767px) {
         & :deep(.app-page-header) { flex-direction: column; }

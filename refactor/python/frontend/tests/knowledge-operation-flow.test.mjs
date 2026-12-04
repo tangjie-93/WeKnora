@@ -15,7 +15,7 @@ assert.deepEqual(compiled.errors, []);
 const code = compiled.code.replaceAll('from "vue"', `from ${JSON.stringify(import.meta.resolve('vue'))}`);
 const { render } = await import(`data:text/javascript;base64,${Buffer.from(code).toString('base64')}`);
 const warnings = [];
-const app = createSSRApp({ render });
+const app = createSSRApp({ render, setup: () => ({ KNOWLEDGE_BASE_FORM_NAME_LIMIT: 50, KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT: 500 }) });
 app.config.warnHandler = message => warnings.push(message);
 const html = await renderToString(app);
 const text = html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ');
@@ -63,7 +63,9 @@ test('code references use native keyboard-accessible disclosure and a stateless 
         assert.ok(text.includes(path), path);
     }
     assert.equal(descriptor.script, null);
-    assert.equal(descriptor.scriptSetup, null);
+    assert.match(descriptor.scriptSetup.content, /import \{ KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT, KNOWLEDGE_BASE_FORM_NAME_LIMIT \} from '\.\.\/\.\.\/\.\.\/types\/knowledge-bases'/);
+    assert.doesNotMatch(descriptor.scriptSetup.content, /watch|fetch|ref\(/);
+    assert.ok(text.includes('50') && text.includes('500'));
     assert.equal(descriptor.styles.length, 1);
     assert.equal(descriptor.styles[0].scoped, true);
     assert.match(descriptor.styles[0].content, /var\(--el-/);

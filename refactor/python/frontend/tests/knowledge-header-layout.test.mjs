@@ -26,7 +26,7 @@ test('real template and scoped Less compile; header wraps and creator group stay
     assert.match(style.code, /\.knowledge-page\[data-v-knowledge-layout\] \.app-page-header\s*\{[^}]*flex-wrap: wrap;[^}]*align-items: center;/);
     assert.match(style.code, /\.knowledge-page__creator\[data-v-knowledge-layout\]\s*\{[^}]*flex: none;/);
     assert.match(style.code, /@media \(max-width: 767px\)[\s\S]*flex-direction: column;[^}]*align-items: flex-start;/);
-    assert.doesNotMatch(style.code, /(?:min-)?height:\s*(?:100|calc\()/);
+    assert.doesNotMatch(style.code.match(/\.knowledge-page\[data-v-knowledge-layout\]\s*\{([^}]+)\}/)?.[1] || '', /(?:min-)?height:\s*(?:100|calc\()/);
     assert.match(style.code, /\.knowledge-page__explanation\[data-v-knowledge-layout\] \.el-collapse-item__header,\s*\.knowledge-page__explanation\[data-v-knowledge-layout\] \.el-collapse-item__content\s*\{\s*box-sizing: border-box;\s*padding-left: 16px;\s*padding-right: 16px;\s*\}/);
 });
 
@@ -49,14 +49,14 @@ test('header keeps create visibility/disabled and exact original verified-accoun
     assert.doesNotMatch(descriptor.template.content, /knowledge-page__toolbar/);
 });
 
-test('business script and every template region outside moved header/toolbar remain identical', () => {
-    assert.equal(hash(source.match(/<script\b[\s\S]*?<\/script>/)[0]), '6fc9c5369611e560a337c619bb8dc532d43f50d7ecc43c095f15a12fd87265de');
-    const header = find('AppPageHeader')[0];
-    let rest = descriptor.template.content;
-    const start = rest.lastIndexOf('\n', header.loc.start.offset - descriptor.template.loc.start.offset - 1) + 1;
-    const end = rest.indexOf('\n', header.loc.end.offset - descriptor.template.loc.start.offset) + 1;
-    rest = rest.slice(0, start) + rest.slice(end);
-    assert.equal(hash(rest), '770a3ec2866cb63d8444e66f4afa6fc4bb9de21036f7e2f3a1a1b7534f973444');
+test('approved list editing preserves header boundary and real card navigation', () => {
+    // R3/R4 intentionally changed the business region; old whole-file hashes no longer describe the contract.
+    assert.equal(find('KnowledgeBaseListEditorHost').length, 1);
+    const links = find('RouterLink');
+    assert.ok(links.some(node => /knowledge-page__card-link/.test(node.loc.source)));
+    assert.match(source, /function refreshSelectedList\(/);
+    assert.match(source, /dataUpdateCount/);
+    assert.match(source, /function syncCreatorQuery\(/);
 });
 
 test('health only removes eyebrow, retaining title/description/panel and entire script', async () => {

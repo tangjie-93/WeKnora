@@ -11,7 +11,7 @@ import { computed, ref, createRenderer, nextTick } from 'vue';
 import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 
 const directory = await mkdtemp(join(tmpdir(), 'weknora-kb-unit-'));
-const modules = ['api/client', 'api/auth', 'api/model-write-state', 'api/knowledge-base-write-state', 'api/knowledge-bases', 'stores/session', 'hooks/useSession', 'hooks/useKnowledgeBaseDetail', 'hooks/useKnowledgeBaseEdit'];
+const modules = ['types/knowledge-bases', 'api/client', 'api/auth', 'api/model-write-state', 'api/knowledge-base-write-state', 'api/knowledge-bases', 'stores/session', 'hooks/useSession', 'hooks/useKnowledgeBaseDetail', 'hooks/useKnowledgeBaseEdit'];
 for (const name of modules) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     let output = ts.transpileModule(source, { compilerOptions: {
@@ -257,9 +257,9 @@ for(const role of ['owner','admin','contributor','viewer']) for(const creator of
 test('no-diff and Unicode validation never dispatch; draft never mutates detail',async()=>{
     let writes=0;globalThis.fetch=async(_url,options)=>{if(options.method==='PATCH')writes++;return success();};
     const {editor,hook}=mount();await settle();await editor.open();await editor.submit();assert.equal(writes,0);
-    editor.draft.value.name='😀'.repeat(256);await editor.submit();assert.equal(writes,0);assert.ok(editor.nameError.value);
-    editor.draft.value.name='😀'.repeat(255);assert.equal(editor.nameError.value,'');
-    editor.draft.value.description='😀'.repeat(4001);assert.ok(editor.descriptionError.value);await editor.submit();assert.equal(writes,0);
+    editor.draft.value.name='😀'.repeat(51);await editor.submit();assert.equal(writes,0);assert.ok(editor.nameError.value);
+    editor.draft.value.name='😀'.repeat(50);assert.equal(editor.nameError.value,'');
+    editor.draft.value.description='😀'.repeat(501);assert.ok(editor.descriptionError.value);await editor.submit();assert.equal(writes,0);
     assert.equal(hook.detail.value.name,'真实空知识库');editor.close();await editor.open();assert.equal(editor.draft.value.name,'真实空知识库');
 });
 test('before-dispatch close clears only pending and never fetches',async()=>{
@@ -417,6 +417,43 @@ test('attempt2 serializer throw is genuinely before onDispatch and fetch',async(
         assert.equal(client.getKnowledgeBasePatchFailureEvidence(error,token,`/api/v1/knowledge-bases/${A}`).phase,'not-dispatched');return true;
     });assert.equal(calls,0);assert.equal(dispatches,0);
 });
+for (const [label, name, count, valid] of [
+    ['Chinese50', '中'.repeat(50), 50, true], ['Chinese51', '中'.repeat(51), 51, false],
+    ['emoji50', '😀'.repeat(50), 50, true], ['emoji51', '😀'.repeat(51), 51, false],
+    ['combining50', 'é'.repeat(25), 50, true], ['combining51', 'é'.repeat(25)+'x', 51, false],
+    ['trim', '　'+ '名'.repeat(50)+'\u0085', 50, true], ['blank', '　 \n', 0, false],
+]) test(`r5 name codepoints ${label}`, async()=>{
+    let writes=0;globalThis.fetch=async(_u,o)=>{if(o.method==='PATCH')writes++;return success();};
+    const {editor}=mount();await settle();await editor.open();editor.draft.value.name=name;
+    assert.equal(editor.nameLength.value,count);assert.equal(!editor.nameError.value,valid);
+    assert.equal(editor.canSubmit.value,valid);if(!valid){await editor.submit();assert.equal(writes,0);}
+});
+for (const [label, description, valid] of [['Chinese500','中'.repeat(500),true],['emoji500','😀'.repeat(500),true],
+    ['emoji501','😀'.repeat(501),false],['newline500','文\n'.repeat(250),true],['combining501','é'.repeat(250)+'x',false]])
+ test(`r5 description codepoints ${label}`, async()=>{
+    globalThis.fetch=async()=>success();const {editor}=mount();await settle();await editor.open();editor.draft.value.description=description;
+    assert.equal(editor.descriptionLength.value,Array.from(description).length);assert.equal(!editor.descriptionError.value,valid);assert.equal(editor.canSubmit.value,valid);
+});
+for(const field of ['name','description','clear'])test(`r5 historical both long partial ${field}`,async()=>{
+    let current=item({name:'😀'.repeat(80),description:'中'.repeat(800)}),body,writes=0;
+    globalThis.fetch=async(_u,o)=>{if(o.method==='PATCH'){writes++;body=JSON.parse(o.body);current={...current,...body};return sourced({success:true,data:current});}return response({success:true,data:current});};
+    const {editor,hook}=mount();await settle();await editor.open();assert.equal(editor.nameLength.value,80);assert.equal(editor.descriptionLength.value,800);assert.equal(editor.nameError.value,'');assert.equal(editor.descriptionError.value,'');
+    if(field==='name')editor.draft.value.name='新名';else editor.draft.value.description=field==='clear'?'':'新描述';
+    assert.equal(editor.canSubmit.value,true);await editor.submit();assert.equal(writes,1);assert.deepEqual(Object.keys(body),[field==='name'?'name':'description']);
+    assert.equal(hook.detail.value.name,field==='name'?'新名':'😀'.repeat(80));assert.equal(hook.detail.value.description,field==='name'?'中'.repeat(800):field==='clear'?'':'新描述');
+});
+test('r5 changed overlong rejected then restored baseline omitted',async()=>{
+    globalThis.fetch=async()=>success({name:'中'.repeat(80),description:'长'.repeat(800)});const {editor}=mount();await settle();await editor.open();
+    editor.draft.value.name='a'.repeat(51);assert.ok(editor.nameError.value);editor.draft.value.name='中'.repeat(80);assert.equal(editor.nameError.value,'');
+    editor.draft.value.description='x'.repeat(501);assert.ok(editor.descriptionError.value);editor.draft.value.description='长'.repeat(800);assert.equal(editor.descriptionError.value,'');assert.equal(editor.canSubmit.value,false);
+});
+test('r5 acknowledgment new baseline revalidates old historical draft intention',async()=>{
+    let current=item({name:'中'.repeat(80),description:'old'});globalThis.fetch=async(_u,o)=>o.method==='PATCH'?Promise.reject(TypeError('lost')):response({success:true,data:current});
+    const {editor}=mount();await settle();await editor.open();editor.draft.value.description='new';await editor.submit();
+    current=item({name:'concurrent',description:'old'});await editor.verify();editor.acknowledgeVerification();
+    assert.equal(editor.draft.value.name,'中'.repeat(80));assert.ok(editor.nameError.value);assert.equal(editor.canSubmit.value,false);
+});
+
 test('attempt2 cancellation immediately after read before proof publication keeps registry',async()=>{
     let editor,hook;globalThis.fetch=async(_url,options)=>options.method==='PATCH'?Promise.reject(TypeError('lost')):success();
     const mounted=mount(ref(A),{retryDetail:async()=>{await hook.retry();editor.close();}});editor=mounted.editor;hook=mounted.hook;

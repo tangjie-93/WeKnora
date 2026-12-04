@@ -10,7 +10,8 @@
             </button>
             <template #dropdown>
                 <el-dropdown-menu :id="menuID" class="knowledge-base-actions-menu__panel" :data-resource-id="resourceID" @click.stop @keydown.stop="handleMenuKey">
-                    <el-dropdown-item command="edit" :disabled="!canEdit">编辑名称与描述</el-dropdown-item>
+                    <!-- Element 集合只在挂载时记录 focusable，可用性变化须重新注册菜单项。 -->
+                    <el-dropdown-item :key="String(canEdit)" command="edit" :disabled="!canEdit">编辑名称与描述</el-dropdown-item>
                 </el-dropdown-menu>
             </template>
         </el-dropdown>
