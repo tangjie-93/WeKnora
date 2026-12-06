@@ -83,7 +83,7 @@ def test_script_context_and_html_escaping(docs_app):
     assert json.loads(encoded) == {"url": unsafe}
 
 
-def test_docs_and_ten_operations_never_access_database_or_secrets(tmp_path, monkeypatch):
+def test_docs_and_registered_operations_never_access_database_or_secrets(tmp_path, monkeypatch):
     application = create_app(AuthSettings(tmp_path / "never.sqlite3"))
 
     def forbidden(*args, **kwargs):
@@ -109,7 +109,8 @@ def test_docs_and_ten_operations_never_access_database_or_secrets(tmp_path, monk
         ("/api/v1/auth/refresh", "post"), ("/api/v1/auth/me", "get"),
         ("/api/v1/auth/logout", "post"), ("/api/v1/knowledge-bases", "get"),
         ("/api/v1/knowledge-bases/create", "post"), ("/api/v1/knowledge-bases/{id}", "get"),
-        ("/api/v1/knowledge-bases/{id}", "patch"), ("/api/v1/models", "get"),
+        ("/api/v1/knowledge-bases/{id}", "patch"), ("/api/v1/knowledge-bases/{id}", "delete"),
+        ("/api/v1/models", "get"),
         ("/api/v1/models/save", "post"), ("/api/v1/models", "post"),
         ("/api/v1/models/providers", "get"), ("/api/v1/models/providers/{provider}", "get"),
         ("/api/v1/models/{model_id}/credentials", "put"),

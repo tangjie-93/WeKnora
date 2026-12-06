@@ -63,12 +63,13 @@ export interface SessionAccess {
     refresh: (refreshToken: string, signal: AbortSignal) => Promise<TokenPair>;
 }
 export interface RequestOptions {
-    method?: 'GET' | 'POST' | 'PATCH';
+    method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
     body?: unknown;
     signal?: AbortSignal;
     authenticated?: boolean;
     bearer?: string;
     knowledgeBasePatch?: KnowledgeBasePatchRequestPolicy;
+    knowledgeBaseDelete?: KnowledgeBasePatchRequestPolicy;
 }
 /** 仅用于知识库基础编辑的显式传输策略，不改变其他请求。 */
 export interface KnowledgeBasePatchRequestPolicy {
@@ -84,6 +85,7 @@ export interface KnowledgeBasePatchFailureEvidence {
 }
 /** 仅由客户端内部保存的请求绑定记录。 */
 export interface KnowledgeBasePatchFailureRecord {
+    readonly method: 'PATCH' | 'DELETE';
     readonly requestToken: symbol;
     readonly path: string;
     readonly evidence: Readonly<KnowledgeBasePatchFailureEvidence>;

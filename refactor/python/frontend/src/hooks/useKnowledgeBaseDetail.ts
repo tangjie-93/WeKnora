@@ -2,6 +2,7 @@ import { computed, onScopeDispose, readonly, ref, toRaw, watch } from 'vue';
 import { CancelledError, useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { QueryFunctionContext } from '@tanstack/vue-query';
 import { ApiError } from '../api/client';
+import { isKnowledgeBaseDeleted } from '../api/knowledge-base-write-state';
 import { fetchKnowledgeBaseDetail } from '../api/knowledge-bases';
 import { useSessionStore } from '../stores/session';
 import { useCurrentAccount } from './useSession';
@@ -37,6 +38,10 @@ export function useKnowledgeBaseDetail(options: UseKnowledgeBaseDetailOptions): 
             && options.resourceID.value.length === 36
             && /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(options.resourceID.value);
     });
+
+    /** 当前身份的确认删除标记同步隐藏旧详情，不充当网络读取凭证。@returns 是否已确认删除。 */
+    const deleted = computed(() => isKnowledgeBaseDeleted(JSON.stringify([store.epoch,
+        account.value?.user.id || '', account.value?.tenant.id || 0, options.resourceID.value])));
 
     /** 捕获完整身份、上下文和请求代际，不保留令牌或服务端数据。@returns 有效归属；不可用时为 undefined。 */
     function captureOwner(): KnowledgeBaseDetailOwnership | undefined {
@@ -101,10 +106,12 @@ export function useKnowledgeBaseDetail(options: UseKnowledgeBaseDetailOptions): 
                 throw new ApiError('知识库详情响应归属不匹配，请刷新账户后重试。', 0, 0, 'contract');
             }
             assertRequest(owner, requestedKey, signal);
+            if (deleted.value) throw cancelled();
             const result = { owner, data };
             assertRequest(owner, requestedKey, signal);
             return result;
         } catch (failure) {
+            if (failure instanceof CancelledError) throw failure;
             assertRequest(owner, requestedKey, signal);
             const error = failure instanceof ApiError ? failure
                 : new ApiError('知识库详情读取失败，请稍后重试。', 0, 0, 'network');
@@ -137,7 +144,7 @@ export function useKnowledgeBaseDetail(options: UseKnowledgeBaseDetailOptions): 
     /** 仅在当前已完成成功且原始数据引用及归属全匹配时展示，不复制服务端状态。@returns 当前详情或 undefined。 */
     const detail = computed<KnowledgeBaseDetailView | undefined>(() => {
         const state = observedState();
-        if (!state || isRetrying.value || state.fetchStatus !== 'idle' || state.status !== 'success'
+        if (deleted.value || !state || isRetrying.value || state.fetchStatus !== 'idle' || state.status !== 'success'
             || detailQuery.isFetching.value || detailQuery.isError.value) return undefined;
         const result = state.data;
         if (!result || !owns(result.owner) || result.data.id !== result.owner.resourceID
@@ -157,6 +164,7 @@ export function useKnowledgeBaseDetail(options: UseKnowledgeBaseDetailOptions): 
         if (!isEnabled.value) return 'idle';
         if (isRetrying.value || detailQuery.isFetching.value) return 'loading';
         if (error.value) return error.value.status === 404 && error.value.code === 1003 ? 'not-found' : 'error';
+        if (deleted.value) return 'not-found';
         return detail.value ? 'success' : 'loading';
     });
 

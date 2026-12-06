@@ -14,6 +14,17 @@ export class ApiError extends Error {
     }
 }
 const knowledgeBasePatchFailures = new WeakMap<ApiError, KnowledgeBasePatchFailureRecord>();
+const DELETE_REFUSALS: Readonly<Record<number, Readonly<Record<number, readonly string[]>>>> = Object.freeze({
+    400: Object.freeze({
+        1000: Object.freeze(['Invalid knowledge base ID', 'Unsupported knowledge base query parameters']),
+        1010: Object.freeze(['Authentication token is too long', 'X-Tenant-ID must be a positive integer']),
+    }),
+    401: Object.freeze({ 1001: Object.freeze(['Invalid or expired authentication token']) }),
+    403: Object.freeze({ 1002: Object.freeze(['Current workspace or membership is unavailable',
+        'Current workspace does not match authentication', 'Knowledge base deletion is not permitted']) }),
+    404: Object.freeze({ 1003: Object.freeze(['knowledge base not found']) }),
+    409: Object.freeze({ 1005: Object.freeze(['Knowledge base is not empty or has unsupported associations']) }),
+});
 const PATCH_REFUSALS: Readonly<Record<number, Readonly<Record<number, readonly string[]>>>> = Object.freeze({
     400: Object.freeze({
         1000: Object.freeze(['Invalid knowledge base ID', 'Unsupported knowledge base query parameters',
@@ -28,27 +39,30 @@ const PATCH_REFUSALS: Readonly<Record<number, Readonly<Record<number, readonly s
     404: Object.freeze({ 1003: Object.freeze(['knowledge base not found']) }),
 });
 
-/** 查询同一请求的真实失败记录；复制错误、篡改公开属性或错令牌均不能获得凭证。@param error 捕获错误。@param requestToken 原请求令牌。@param path 原资源路径。@returns 冻结副本或 undefined。 */
+/** 查询同一请求的真实失败记录；复制错误、篡改公开属性或错令牌均不能获得凭证。@param error 捕获错误。@param requestToken 原请求令牌。@param path 原资源路径。@param method 原写入方法，默认编辑。@returns 冻结副本或 undefined。 */
 export function getKnowledgeBasePatchFailureEvidence(error: unknown, requestToken: symbol,
-    path: string): Readonly<KnowledgeBasePatchFailureEvidence> | undefined {
+    path: string, method: 'PATCH' | 'DELETE' = 'PATCH'): Readonly<KnowledgeBasePatchFailureEvidence> | undefined {
     if (!(error instanceof ApiError)) return undefined;
     const record = knowledgeBasePatchFailures.get(error);
-    if (!record || record.requestToken !== requestToken || record.path !== path
+    if (!record || record.method !== method || record.requestToken !== requestToken || record.path !== path
         || error.status !== record.evidence.status || error.code !== record.evidence.code
         || error.message !== record.errorMessage || error.kind !== record.errorKind) return undefined;
     return Object.freeze({ ...record.evidence });
 }
-/** 将安全固定信息绑定到真实错误对象，不公开签发入口。@param error 安全错误。@param policy 本次策略。@param path 捕获路径。@param evidence 已验证的固定证据。 */
+/** 将安全固定信息绑定到真实错误对象，不公开签发入口。@param error 安全错误。@param policy 本次策略。@param path 捕获路径。@param evidence 已验证的固定证据。@param method 绑定方法，默认编辑。 */
 function recordKnowledgeBasePatchFailure(error: ApiError, policy: KnowledgeBasePatchRequestPolicy, path: string,
-    evidence: KnowledgeBasePatchFailureEvidence): void {
-    knowledgeBasePatchFailures.set(error, Object.freeze({ requestToken: policy.requestToken, path,
+    evidence: KnowledgeBasePatchFailureEvidence, method: 'PATCH' | 'DELETE' = 'PATCH'): void {
+    knowledgeBasePatchFailures.set(error, Object.freeze({ method, requestToken: policy.requestToken, path,
         evidence: Object.freeze({ ...evidence }), errorMessage: error.message, errorKind: error.kind }));
 }
 /** 校验本策略唯一允许的浏览器同源资源地址，不在 Node 或缺地址时猜测来源。@param path 原始请求路径。@param options 本次配置。@param expectedStatus 成功状态。@returns 捕获的绝对同源地址；失败时未派发。 */
 function knowledgeBasePatchURL(path: string, options: RequestOptions, expectedStatus?: number): string {
-    if (options.method !== 'PATCH' || options.authenticated !== true || expectedStatus !== 200
-        || typeof options.knowledgeBasePatch?.requestToken !== 'symbol'
-        || typeof options.knowledgeBasePatch.onDispatch !== 'function'
+    const policy = options.knowledgeBaseDelete || options.knowledgeBasePatch;
+    if (options.knowledgeBaseDelete && options.knowledgeBasePatch
+        || options.method !== (options.knowledgeBaseDelete ? 'DELETE' : 'PATCH')
+        || options.knowledgeBaseDelete && options.body !== undefined
+        || options.authenticated !== true || expectedStatus !== 200
+        || typeof policy?.requestToken !== 'symbol' || typeof policy.onDispatch !== 'function'
         || !/^\/api\/v1\/knowledge-bases\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(path)) {
         throw new ApiError('知识库编辑请求策略不符合约定。', 0, 0, 'contract');
     }
@@ -68,15 +82,15 @@ function assertKnowledgeBasePatchSource(response: Response, expectedURL: string)
         throw new ApiError('知识库保存响应来源不符合约定，请先读取核对。', 0, 0, 'contract');
     }
 }
-/** 仅完整固定三元组信封可证明本资源业务拒绝，5xx 和畸形信封无凭证。@param value 未可信响应。@param status 实际状态。@returns 固定安全信息或 undefined。 */
-function knowledgeBasePatchRefusal(value: unknown, status: number): KnowledgeBasePatchFailureEvidence | undefined {
+/** 仅完整固定三元组信封可证明本资源业务拒绝，5xx 和畸形信封无凭证。@param value 未可信响应。@param status 实际状态。@param method 独立拒绝白名单，默认编辑。@returns 固定安全信息或 undefined。 */
+function knowledgeBasePatchRefusal(value: unknown, status: number, method: 'PATCH' | 'DELETE' = 'PATCH'): KnowledgeBasePatchFailureEvidence | undefined {
     if (!isRecord(value) || Object.keys(value).length !== 2 || value.success !== false || !isRecord(value.error)
         || Object.keys(value.error).length !== 3 || !Object.hasOwn(value.error, 'code')
         || !Object.hasOwn(value.error, 'message') || !Object.hasOwn(value.error, 'details')
         || !Number.isInteger(value.error.code) || typeof value.error.message !== 'string' || value.error.details !== null) return undefined;
     const code = value.error.code as number;
     const message = value.error.message;
-    const fixed = PATCH_REFUSALS[status]?.[code]?.find(candidate => candidate === message);
+    const fixed = (method === 'DELETE' ? DELETE_REFUSALS : PATCH_REFUSALS)[status]?.[code]?.find(candidate => candidate === message);
     return fixed === undefined ? undefined : { phase: 'response', status, code, message: fixed };
 }
 /** 显式安装凭据原语，避免路由/store循环依赖。@param access 会话读写适配器。 */
@@ -95,7 +109,8 @@ function httpMessage(status: number, code: number): string {
 }
 /** 发起有超时与取消清理的JSON请求；保留原错误并可严格校验成功状态。@param path 固定同源路径。@param options 请求配置。@param bearer 凭据快照。@param expectedStatus 可选的固定成功状态，不匹配抛安全合同错误。@returns 未可信JSON。 */
 async function sendJson(path: string, options: RequestOptions, bearer?: string, expectedStatus?: number): Promise<unknown> {
-    const policy = options.knowledgeBasePatch;
+    const policy = options.knowledgeBaseDelete || options.knowledgeBasePatch;
+    const method = options.knowledgeBaseDelete ? 'DELETE' : 'PATCH';
     let dispatched = false;
     const controller = new AbortController();
     const abort = (): void => controller.abort();
@@ -124,10 +139,10 @@ async function sendJson(path: string, options: RequestOptions, bearer?: string, 
             throw new ApiError(httpMessage(response.status, 0), response.status, 0, 'contract');
         }
         if (!response.ok && policy) {
-            const evidence = knowledgeBasePatchRefusal(data, response.status);
+            const evidence = knowledgeBasePatchRefusal(data, response.status, method);
             if (!evidence) throw new ApiError('保存结果未确认，请先读取核对。', response.status, 0, 'contract');
             const error = new ApiError(httpMessage(evidence.status, evidence.code), evidence.status, evidence.code);
-            recordKnowledgeBasePatchFailure(error, policy, path, evidence);
+            recordKnowledgeBasePatchFailure(error, policy, path, evidence, method);
             throw error;
         }
         if (!response.ok) {
@@ -142,7 +157,7 @@ async function sendJson(path: string, options: RequestOptions, bearer?: string, 
         if (policy && !dispatched) {
             const local = error instanceof ApiError ? error : new ApiError('保存请求尚未发送。', 0, 0, 'contract');
             recordKnowledgeBasePatchFailure(local, policy, path, { phase: 'not-dispatched', status: local.status,
-                code: local.code, message: '保存请求尚未发送。' });
+                code: local.code, message: '保存请求尚未发送。' }, method);
             throw local;
         }
         if (error instanceof ApiError) throw error;
@@ -179,8 +194,10 @@ export async function requestJson(path: string, options: RequestOptions = {}, ex
     const initial = options.authenticated ? sessionAccess?.snapshot() : undefined;
     if (options.authenticated && !initial) {
         const error = new ApiError('请先登录。', 401, 1001);
-        if (options.knowledgeBasePatch) recordKnowledgeBasePatchFailure(error, options.knowledgeBasePatch, path,
-            { phase: 'not-dispatched', status: 401, code: 1001, message: '保存请求尚未发送。' });
+        if (options.knowledgeBaseDelete || options.knowledgeBasePatch) recordKnowledgeBasePatchFailure(error,
+            (options.knowledgeBaseDelete || options.knowledgeBasePatch)!, path,
+            { phase: 'not-dispatched', status: 401, code: 1001, message: '保存请求尚未发送。' },
+            options.knowledgeBaseDelete ? 'DELETE' : 'PATCH');
         throw error;
     }
     const signals = [options.signal, initial?.signal].filter((signal): signal is AbortSignal => !!signal);
@@ -192,7 +209,7 @@ export async function requestJson(path: string, options: RequestOptions = {}, ex
         let result: unknown;
         try { result = await sendJson(path, config, initial?.accessToken || options.bearer, expectedStatus); }
         catch (error) {
-            if (options.knowledgeBasePatch) {
+            if (options.knowledgeBasePatch || options.knowledgeBaseDelete) {
                 if (controller.signal.aborted || !initial || sessionAccess?.snapshot()?.epoch !== initial.epoch) {
                     throw new ApiError('会话已变更或请求已取消。', 0, 0, 'cancelled');
                 }

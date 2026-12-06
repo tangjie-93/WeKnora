@@ -72,6 +72,15 @@ def record_update_activity_best_effort(settings, identity, kb, changed_fields):
         logger.warning("knowledge_base_update_audit_failure category=storage")
 
 
+def record_delete_activity_best_effort(settings, identity, kb, now):
+    """Use a separate post-commit connection; never reverse or retry a successful deletion."""
+    try:
+        with connect_auth_database(settings) as connection:
+            repository.insert_delete_activity(connection, identity, kb, now)
+    except Exception:  # noqa: BLE001 - a post-commit audit must never reverse business success.
+        logger.warning("knowledge_base_delete_audit_failure category=storage")
+
+
 class KnowledgeBaseService:
     def __init__(self, auth_service):
         self.auth = auth_service
@@ -150,6 +159,26 @@ class KnowledgeBaseService:
             connection.commit()
         record_update_activity_best_effort(self.auth.settings, identity, updated, changed_fields)
         return projected
+
+    def delete(self, raw: str, tenant_id: int | None, kb_id: str) -> None:
+        """Prove safety under one write lock and change only the visible subject's deletion time."""
+        with self.operation(raw, tenant_id, write=True) as (connection, identity):
+            trusted_tenant = identity.tenant["id"]
+            repository.check_delete_subject_key(connection)
+            row = repository.find_deletable_knowledge_base(connection, trusted_tenant, kb_id)
+            if row is None:
+                raise not_found()
+            role = next((member["role"] for member in identity.memberships
+                         if member["tenant_id"] == trusted_tenant), None)
+            if role not in ("owner", "admin"):
+                raise KnowledgeBaseFailure(403, 1002, "Knowledge base deletion is not permitted")
+            project_knowledge_base(row)
+            repository.check_delete_capability(connection)
+            repository.assert_deletable_empty(connection, trusted_tenant, kb_id)
+            now = timestamp()
+            repository.soft_delete_knowledge_base(connection, trusted_tenant, kb_id, now)
+            connection.commit()
+        record_delete_activity_best_effort(self.auth.settings, identity, row, now)
 
     def list(self, raw, tenant_id=None, creator=""):
         with self.operation(raw, tenant_id) as (connection, identity):

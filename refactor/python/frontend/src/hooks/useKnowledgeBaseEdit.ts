@@ -216,6 +216,11 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
     }
     /** 按资源标记展示安全反馈；pending 属于其他仍在执行实例，不可解除。@param state 注册状态。 */
     function showMarker(state: string): void {
+        if (getKnowledgeBaseWrite(ownerKey.value)?.operation === 'delete') {
+            phase.value = 'uncertain';
+            message.value = '此资源已有删除请求，只能查看；编辑核对或确认不能解除删除保护。';
+            return;
+        }
         phase.value = state === 'committed-unread' ? 'saved-unread' : 'uncertain';
         message.value = state === 'committed-unread' ? '已保存，详情读取失败；只能重试读取，不要再次保存。'
             : state === 'pending' ? '此知识库已有保存请求在处理，请等待结果；关闭不会撤销写入。' : UNKNOWN_MESSAGE;
@@ -235,7 +240,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         const marker = getKnowledgeBaseWrite(ownerKey.value);
         if (marker) {
             showMarker(marker.state);
-            if (marker.state !== 'pending') await verify();
+            if (marker.operation !== 'delete' && marker.state !== 'pending') await verify();
         }
     }
     /** 真实重读已确认提交；失败保留 committed-unread，成功关闭本草稿并展示服务端当前值。@param attempt 已提交尝试。@param input 本次实际补丁，仅比较提交字段。@returns 不反转保存成功。 */
@@ -322,6 +327,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         if (!isOpen.value || !canEdit.value || activeAttempt || isSubmitting.value || isVerifying.value) return;
         const marker = getKnowledgeBaseWrite(ownerKey.value);
         if (!marker) return;
+        if (marker.operation === 'delete') { showMarker(marker.state); return; }
         if (marker.state === 'pending') { showMarker(marker.state); return; }
         const attempt = startAttempt(marker.token);
         if (!attempt) return;
@@ -356,6 +362,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         const proof = verification;
         if (!proof || proof.attemptToken !== verificationToken || activeAttempt || isVerifying.value
             || isSubmitting.value || !owns(proof.owner) || options.isDetailRetrying.value
+            || getKnowledgeBaseWrite(ownerKey.value)?.operation === 'delete'
             || getKnowledgeBaseWrite(ownerKey.value)?.token !== proof.registryToken
             || getKnowledgeBaseWrite(ownerKey.value)?.state !== 'uncertain') return;
         const state = queryClient.getQueryState<KnowledgeBaseDetailResult>(detailKey(proof.owner));

@@ -354,11 +354,11 @@ def test_patch_real_aggregates_and_associations_preserved(kb):
     assert detail(kb, identifier).json() == response.json()
 
 
-@pytest.mark.parametrize('method', ['PUT', 'DELETE', 'TRACE', 'CONNECT', 'CUSTOM'])
+@pytest.mark.parametrize('method', ['PUT', 'TRACE', 'CONNECT', 'CUSTOM'])
 def test_patch_resource_wrong_methods_joint_allow(kb, method):
     response = kb[0].request(method, f'{PATH}/{uuid.uuid4()}', content=b'x' * 1048577)
     assert response.status_code == 405
-    assert response.headers['allow'] == 'GET, PATCH'
+    assert response.headers['allow'] == 'GET, PATCH, DELETE'
     assert response.headers['cache-control'] == 'no-store'
 
 

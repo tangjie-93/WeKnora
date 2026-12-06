@@ -59,9 +59,9 @@ async def handle_http_failure(request, exc):
     if is_knowledge_operation_path(request.url.path) and exc.status_code == 400:
         return failure_response(invalid())
     if is_knowledge_resource_path(request.url.path) and exc.status_code == 405:
-        # Starlette's first partial route match does not union separate GET/PATCH routes.
+        # Starlette's first partial route match does not union separate resource routes.
         response = await auth.handle_http_failure(request, exc)
-        response.headers["Allow"] = "GET, PATCH"
+        response.headers["Allow"] = "GET, PATCH, DELETE"
         response.headers["Cache-Control"] = "no-store"
         return response
     return await auth.handle_http_failure(request, exc)
@@ -132,6 +132,18 @@ async def patch_knowledge_base(request: Request, id: str):
         raise invalid() from None
     data = await run_in_threadpool(request.app.state.knowledge_base_service.patch, payload, raw, tenant_id, id)
     return JSONResponse({"success": True, "data": data}, headers={"Cache-Control": "no-store"})
+
+
+@router.delete(KNOWLEDGE_BASE_DETAIL_PATH)
+def delete_knowledge_base(request: Request, id: str):
+    """Delete only a proven-empty resource, without reading or interpreting a body."""
+    raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
+    if request.query_params.multi_items():
+        raise invalid("Unsupported knowledge base query parameters")
+    validate_knowledge_base_id(id)
+    request.app.state.knowledge_base_service.delete(raw, tenant_id, id)
+    return JSONResponse({"success": True, "message": "Knowledge base deleted successfully"},
+                        headers={"Cache-Control": "no-store"})
 
 
 @router.get(KNOWLEDGE_BASE_DETAIL_PATH)

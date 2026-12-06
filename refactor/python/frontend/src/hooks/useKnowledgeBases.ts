@@ -2,6 +2,7 @@ import { computed, onScopeDispose, ref, toRaw, watch } from 'vue';
 import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { QueryFunctionContext } from '@tanstack/vue-query';
 import { ApiError } from '../api/client';
+import { isKnowledgeBaseDeleted } from '../api/knowledge-base-write-state';
 import { createKnowledgeBase, fetchKnowledgeBases } from '../api/knowledge-bases';
 import { useSessionStore } from '../stores/session';
 import { useCurrentAccount } from './useSession';
@@ -72,7 +73,9 @@ export function useKnowledgeBases(): UseKnowledgeBasesReturn {
         const observed = listQuery.data.value;
         const cached = queryClient.getQueryData<KnowledgeBaseView[]>(queryKey.value);
         if (!cached || !observed || toRaw(observed) !== toRaw(cached)) return [];
-        return cached.filter(item => item.tenant_id === account.value?.tenant.id);
+        return cached.filter(item => item.tenant_id === account.value?.tenant.id
+            && !isKnowledgeBaseDeleted(JSON.stringify([store.epoch, account.value?.user.id || '',
+                account.value?.tenant.id || 0, item.id])));
     });
 
     /** 取消已废弃的精确查询；不影响别的模块或空间。@param key 旧查询键。 */

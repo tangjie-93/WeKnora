@@ -49,7 +49,7 @@ test('preserves heading, creation, filter, cards, recovery, permissions and expl
         'label="其他成员创建的"', 'value="others"', '刷新列表',
         ':loading="listQuery.isFetching.value"', 'v-if="submitError && !isDialogOpen"',
         'class="knowledge-page__notice"', ':title="submitError"',
-        'v-if="!canCreate" class="knowledge-page__permission"',
+        'v-if="!canCreateKnowledgeBase" class="knowledge-page__permission"',
         '当前成员没有创建权限，仅可查看知识库。', '结果未确认时，请选择“全部”并刷新列表核对。',
         '暂时无法验证当前账户与空间', '@click="accountQuery.refetch()"',
         '@click="signOut"', '知识库列表读取失败，不代表空间为空',

@@ -1,5 +1,5 @@
 import { shallowRef } from 'vue';
-import type { KnowledgeBaseWriteRecord, KnowledgeBaseWriteStatus } from '../types/knowledge-bases';
+import type { KnowledgeBaseWriteOperation, KnowledgeBaseWriteRecord, KnowledgeBaseWriteStatus } from '../types/knowledge-bases';
 
 const writes = shallowRef<ReadonlyMap<string, KnowledgeBaseWriteRecord>>(new Map());
 
@@ -7,21 +7,25 @@ const writes = shallowRef<ReadonlyMap<string, KnowledgeBaseWriteRecord>>(new Map
 export function getKnowledgeBaseWrite(ownerKey: string): Readonly<KnowledgeBaseWriteRecord> | undefined {
     return writes.value.get(ownerKey);
 }
-/** 在任何异步操作前原子注册写尝试，跨组件互斥。@param ownerKey 精确资源归属。@param token 唯一尝试。@returns 已存在记录时为 false。 */
-export function beginKnowledgeBaseWrite(ownerKey: string, token: symbol): boolean {
+/** 在异步前跨组件互斥。@param ownerKey 精确归属。@param token 尝试。@param operation 写操作，默认编辑。@returns 是否注册。 */
+export function beginKnowledgeBaseWrite(ownerKey: string, token: symbol, operation: KnowledgeBaseWriteOperation = 'patch'): boolean {
     if (writes.value.has(ownerKey)) return false;
-    writes.value = new Map(writes.value).set(ownerKey, { token, state: 'pending' });
+    writes.value = new Map(writes.value).set(ownerKey, { token, state: 'pending', operation });
     return true;
 }
-/** 仅原令牌可以推进未知或已提交状态，旧回调不能重建已清记录。@param ownerKey 精确归属。@param token 原尝试令牌。@param state 新状态。@returns 是否成功推进。 */
+/** 仅原令牌可以推进状态，删除终态不能降级。@param ownerKey 精确归属。@param token 原尝试。@param state 新状态。@returns 是否推进。 */
 export function markKnowledgeBaseWrite(ownerKey: string, token: symbol, state: KnowledgeBaseWriteStatus): boolean {
-    if (writes.value.get(ownerKey)?.token !== token) return false;
-    writes.value = new Map(writes.value).set(ownerKey, { token, state });
+    const record = writes.value.get(ownerKey);
+    if (record?.token !== token || record.state === 'deleted'
+        || record.operation === 'delete' && record.state === 'committed-unread' && state !== 'deleted') return false;
+    writes.value = new Map(writes.value).set(ownerKey, { ...record, state });
     return true;
 }
-/** 仅清除同资源同令牌的记录，不影响其他资源或新写。@param ownerKey 精确归属。@param token 已核对尝试令牌。@returns 是否实际清除。 */
-export function clearKnowledgeBaseWrite(ownerKey: string, token: symbol): boolean {
-    if (writes.value.get(ownerKey)?.token !== token) return false;
+/** 仅清原操作原令牌，删除未知和终态不可清除。@param ownerKey 精确归属。@param token 原令牌。@param operation 默认编辑。@returns 是否清除。 */
+export function clearKnowledgeBaseWrite(ownerKey: string, token: symbol, operation: KnowledgeBaseWriteOperation = 'patch'): boolean {
+    const record = writes.value.get(ownerKey);
+    if (record?.token !== token || record.operation !== operation
+        || operation === 'delete' && record.state !== 'pending') return false;
     const next = new Map(writes.value);
     next.delete(ownerKey);
     writes.value = next;
@@ -29,3 +33,9 @@ export function clearKnowledgeBaseWrite(ownerKey: string, token: symbol): boolea
 }
 /** 仅由会话退出或失效同步清理全部内存资源标记，不触碰公共查询。 */
 export function clearKnowledgeBaseWriteState(): void { writes.value = new Map(); }
+
+/** 已确认删除阻挡同身份旧缓存回放，未知不隐藏。@param ownerKey 完整资源归属。@returns 是否确认删除。 */
+export function isKnowledgeBaseDeleted(ownerKey: string): boolean {
+    const record = getKnowledgeBaseWrite(ownerKey);
+    return record?.operation === 'delete' && ['committed-unread', 'deleted'].includes(record.state);
+}

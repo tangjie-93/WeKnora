@@ -1,7 +1,7 @@
 <template>
     <div ref="menuHost" class="knowledge-base-actions-menu" :data-resource-id="resourceID" @click.stop @keydown.stop>
-        <el-dropdown ref="dropdown" trigger="click" placement="bottom-end" :teleported="true" :show-timeout="0" :hide-timeout="0" :disabled="!canEdit" @command="handleEdit" @visible-change="handleVisibility">
-            <button ref="triggerButton" class="knowledge-base-actions-menu__trigger" type="button" :disabled="!canEdit" :aria-label="`知识库操作：${name}`" aria-haspopup="menu" :aria-expanded="isExpanded" :aria-controls="menuID" @keydown.esc.stop="closeMenu">
+        <el-dropdown ref="dropdown" trigger="click" placement="bottom-end" :teleported="true" :show-timeout="0" :hide-timeout="0" :disabled="!canEdit && !canDelete" @command="handleEdit" @visible-change="handleVisibility">
+            <button ref="triggerButton" class="knowledge-base-actions-menu__trigger" type="button" :disabled="!canEdit && !canDelete" :aria-label="`知识库操作：${name}`" aria-haspopup="menu" :aria-expanded="isExpanded" :aria-controls="menuID" @keydown.esc.stop="closeMenu">
                 <svg class="knowledge-base-actions-menu__icon" width="20" height="20" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" focusable="false">
                     <circle cx="4" cy="10" r="1.5" />
                     <circle cx="10" cy="10" r="1.5" />
@@ -11,7 +11,8 @@
             <template #dropdown>
                 <el-dropdown-menu :id="menuID" class="knowledge-base-actions-menu__panel" :data-resource-id="resourceID" @click.stop @keydown.stop="handleMenuKey">
                     <!-- Element 集合只在挂载时记录 focusable，可用性变化须重新注册菜单项。 -->
-                    <el-dropdown-item :key="String(canEdit)" command="edit" :disabled="!canEdit">编辑名称与描述</el-dropdown-item>
+                    <el-dropdown-item :key="`edit-${canEdit}`" command="edit" :disabled="!canEdit">编辑名称与描述</el-dropdown-item>
+                    <el-dropdown-item v-if="canDelete" :key="`delete-${canDelete}`" command="delete" :disabled="!canDelete">删除知识库</el-dropdown-item>
                 </el-dropdown-menu>
             </template>
         </el-dropdown>
@@ -42,10 +43,12 @@ function registerTrigger(trigger: HTMLButtonElement | undefined): void {
 /** 编辑命令只发本资源及原生入口，不导航、不建立网络或草稿。@param command 菜单命令。 */
 function handleEdit(command: string): void {
     const trigger = triggerButton.value;
-    if (command !== 'edit' || disposed || !props.canEdit || !trigger?.isConnected || trigger.disabled) return;
+    if (!['edit', 'delete'].includes(command) || disposed
+        || (command === 'edit' ? !props.canEdit : !props.canDelete) || !trigger?.isConnected || trigger.disabled) return;
     handingOff = true;
     focusGeneration += 1;
-    emit('edit', props.resourceID, trigger);
+    if (command === 'delete') emit('delete', props.resourceID, trigger);
+    else emit('edit', props.resourceID, trigger);
 }
 /** 记录真实菜单显隐；新开菜单才重新允许本菜单生命周期返焦。@param visible 当前显隐。 */
 function handleVisibility(visible: boolean): void {
@@ -73,14 +76,14 @@ async function handleFocusRelease(event: Event): Promise<void> {
     await nextTick();
     const trigger = triggerButton.value;
     const current = document.activeElement;
-    if (disposed || generation !== focusGeneration || handingOff || props.active || !props.canEdit
+    if (disposed || generation !== focusGeneration || handingOff || props.active || (!props.canEdit && !props.canDelete)
         || !allowed || !trigger?.isConnected || trigger.disabled) return;
     if (current && current !== document.body && !ownsMenuFocus(current)) return;
     trigger.focus({ preventScroll: true });
 }
 /** 按钮更新与卸载注册同步归属；权限变化同时使旧菜单焦点任务失效。 */
 watch(triggerButton, registerTrigger, { flush: 'post' });
-watch(() => [props.canEdit, props.active], () => { focusGeneration += 1; closeMenu(); }, { flush: 'sync' });
+watch(() => [props.canEdit, props.canDelete, props.active], () => { focusGeneration += 1; closeMenu(); }, { flush: 'sync' });
 /** 文档捕获本传送菜单的非冒泡释放，以独占菜单 ID 排除其他弹窗。 */
 onMounted(() => {
     capturedHost = menuHost.value;

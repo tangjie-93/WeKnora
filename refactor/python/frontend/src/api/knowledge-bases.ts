@@ -195,3 +195,19 @@ export async function patchKnowledgeBase(id: string, input: PatchKnowledgeBaseIn
         throw patchFailure(error, requestToken, path);
     }
 }
+
+/** 单次发送无正文删除；仅精确成功合同返回，其他结果原样保留私有证据且绝不重试。@param id 完整资源标识。@param signal 取消接收不保证回滚。@param requestToken 当次令牌。@param onDispatch 唯一 fetch 前同步核验。@returns 已确认成功；未知响应抛安全合同错误。 */
+export async function deleteKnowledgeBase(id: string, signal: AbortSignal, requestToken: symbol,
+    onDispatch: () => boolean): Promise<void> {
+    const value = await requestJson(`/api/v1/knowledge-bases/${id}`, { method: 'DELETE', authenticated: true,
+        signal, knowledgeBaseDelete: { requestToken, onDispatch } }, 200);
+    if (!isRecord(value) || Object.keys(value).length !== 2 || value.success !== true
+        || value.message !== 'Knowledge base deleted successfully') {
+        throw new ApiError('删除结果未确认，请只读核对，不要重复删除。', 0, 0, 'contract');
+    }
+}
+/** 删除失败只采用同方法、路径和尝试的私有证据，不依赖公开状态码。@param error 原错误。@param id 原资源。@param token 当次令牌。@returns 可信拒绝或未派发凭证。 */
+export function knowledgeBaseDeleteFailureEvidence(error: unknown, id: string,
+    token: symbol): Readonly<KnowledgeBasePatchFailureEvidence> | undefined {
+    return getKnowledgeBasePatchFailureEvidence(error, token, `/api/v1/knowledge-bases/${id}`, 'DELETE');
+}

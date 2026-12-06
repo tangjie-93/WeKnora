@@ -194,8 +194,9 @@ export interface KnowledgeBaseEditOwnership {
     contextGeneration: number;
     draftGeneration: number;
 }
-export type KnowledgeBaseWriteStatus = 'pending' | 'uncertain' | 'committed-unread';
-export interface KnowledgeBaseWriteRecord { token: symbol; state: KnowledgeBaseWriteStatus }
+export type KnowledgeBaseWriteStatus = 'pending' | 'uncertain' | 'committed-unread' | 'deleted';
+export type KnowledgeBaseWriteOperation = 'patch' | 'delete';
+export interface KnowledgeBaseWriteRecord { token: symbol; state: KnowledgeBaseWriteStatus; operation: KnowledgeBaseWriteOperation }
 export interface KnowledgeBaseEditAttempt {
     owner: KnowledgeBaseEditOwnership;
     token: symbol;
@@ -223,6 +224,7 @@ export interface KnowledgeBasePatchMappedFailure {
 
 /** 列表选择只持有资源与本地归属，不保存列表实体、详情或草稿。 */
 export interface KnowledgeBaseListSelection {
+    readonly action?: 'edit' | 'delete';
     readonly token: symbol;
     readonly resourceID: string;
     readonly epoch: number;
@@ -235,9 +237,11 @@ export interface KnowledgeBaseActionsMenuProps {
     resourceID: string;
     name: string;
     canEdit: boolean;
+    canDelete?: boolean;
     active: boolean;
 }
 export interface KnowledgeBaseActionsMenuEmits {
+    delete: [resourceID: string, trigger: HTMLButtonElement];
     edit: [resourceID: string, trigger: HTMLButtonElement];
     triggerChange: [resourceID: string, trigger: HTMLButtonElement | undefined];
 }
@@ -251,6 +255,7 @@ export interface KnowledgeBaseListEditorHostEmits {
 }
 /** 返焦回执仅可供已接纳的当次关闭使用，不能按卡片位置返焦。 */
 export interface KnowledgeBaseListFocusReceipt {
+    readonly heading?: boolean;
     readonly selection: Readonly<KnowledgeBaseListSelection>;
     readonly selectionSequence: number;
     readonly contextGeneration: number;
@@ -261,3 +266,28 @@ export interface KnowledgeBaseListFocusReceipt {
 export const KNOWLEDGE_BASE_FORM_NAME_LIMIT = 50;
 /** 创建与编辑界面的描述码点上限，不裁切历史未改字段。 */
 export const KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT = 500;
+
+export interface UseKnowledgeBaseDeleteOptions extends KnowledgeBaseListEditorHostProps {
+    account: CurrentAccountView['account'];
+    accountQuery: CurrentAccountView['query'];
+    detail: ComputedRef<KnowledgeBaseDetailView | undefined>;
+    detailStatus: ComputedRef<KnowledgeBaseDetailStatus>;
+    retryDetail: () => Promise<void>;
+    release: (token: symbol, feedback: string) => void;
+}
+export interface KnowledgeBaseDeleteAttempt {
+    token: symbol;
+    generation: number;
+    controller: AbortController;
+    dispatched: boolean;
+    committed: boolean;
+}
+export interface UseKnowledgeBaseDeleteReturn {
+    canSubmit: ComputedRef<boolean>;
+    isBusy: Readonly<Ref<boolean>>;
+    message: Readonly<Ref<string>>;
+    locked: ComputedRef<boolean>;
+    submit: () => Promise<void>;
+    read: () => Promise<void>;
+    close: () => void;
+}

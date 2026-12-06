@@ -65,9 +65,10 @@
         :closable="false"
         show-icon
       />
-      <p v-if="!canCreate" class="knowledge-page__permission">
+      <p v-if="!canCreateKnowledgeBase" class="knowledge-page__permission">
         当前成员没有创建权限，仅可查看知识库。创建达到容量上限会明确报错；结果未确认时，请选择“全部”并刷新列表核对。
       </p>
+      <h2 ref="listHeading" tabindex="-1" class="knowledge-page__list-heading">当前空间知识库</h2>
       <el-skeleton
         v-if="listQuery.isPending.value || listQuery.isFetching.value"
         :rows="5"
@@ -142,9 +143,11 @@
             class="knowledge-page__card-menu"
             :resource-i-d="item.id"
             :name="item.name"
-            :can-edit="!isDialogOpen && !isSubmitting"
+            :can-edit="!isDialogOpen && !isSubmitting && !selectedResource"
+            :can-delete="canDeleteItem(item) && !isDialogOpen && !isSubmitting && !selectedResource"
             :active="selectedResource?.resourceID === item.id"
             @edit="selectResource"
+            @delete="selectDeleteResource"
             @trigger-change="registerTrigger"
           />
         </el-card>
@@ -160,7 +163,15 @@
     </template>
     <p v-if="editFeedback" class="knowledge-page__notice" role="status" aria-live="polite">{{ editFeedback }}</p>
     <KnowledgeBaseListEditorHost
-      v-if="selectedResource"
+      v-if="selectedResource && selectedResource.action !== 'delete'"
+      :key="selectionSequence"
+      :selection="selectedResource"
+      :is-selection-current="isSelectionCurrent"
+      :refresh-list="refreshSelectedList"
+      @release="releaseSelection"
+    />
+    <DeleteKnowledgeBaseDialog
+      v-if="selectedResource?.action === 'delete'"
       :key="selectionSequence"
       :selection="selectedResource"
       :is-selection-current="isSelectionCurrent"
@@ -182,6 +193,8 @@ import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch } fr
 import { useQueryClient } from "@tanstack/vue-query";
 import { useSessionStore } from "../../stores/session";
 import KnowledgeBaseActionsMenu from "./components/KnowledgeBaseActionsMenu.vue";
+import DeleteKnowledgeBaseDialog from "./components/DeleteKnowledgeBaseDialog.vue";
+import { isKnowledgeBaseDeleted } from "../../api/knowledge-base-write-state";
 import KnowledgeBaseListEditorHost from "./components/KnowledgeBaseListEditorHost.vue";
 import { RouterLink, useRoute, useRouter } from "vue-router";
 import { ElMessage } from "element-plus";
@@ -205,7 +218,7 @@ const {
   accountQuery,
   listQuery,
   items,
-  canCreate,
+  canCreate: canCreateKnowledgeBase,
   creator,
   submit,
   isSubmitting,
@@ -223,7 +236,10 @@ const dialogScope = computed(() =>
 
 const store = useSessionStore();
 const queryClient = useQueryClient();
+const listHeading = ref<HTMLHeadingElement>();
 const selectedResource = shallowRef<KnowledgeBaseListSelection>();
+/** 创建与编辑/删除选择共用互斥槽，保留原按钮权限绑定。@returns 当前可创建状态。 */
+const canCreate = computed(() => canCreateKnowledgeBase.value && !selectedResource.value);
 const selectionSequence = ref(0);
 const contextGeneration = ref(0);
 const editFeedback = ref("");
@@ -247,6 +263,17 @@ function canEditItem(item: KnowledgeBaseView): boolean {
     && current.memberships.some(member => member.tenant_id === current.tenant.id
       && (["owner", "admin"].includes(member.role)
         || member.role === "contributor" && !!item.creator_id && item.creator_id === current.user.id));
+}
+/** 删除仅供当前可信空间 owner/admin，不以创建者或系统管理员绕过。@param item 当前卡片。@returns 是否允许删除入口。 */
+function canDeleteItem(item: KnowledgeBaseView): boolean {
+  return canEditItem(item) && !!account.value?.memberships.some(member =>
+    member.tenant_id === account.value?.tenant.id && ["owner", "admin"].includes(member.role));
+}
+/** 删除与编辑共用唯一选择槽，不在已有选择时替换意图。@param resourceID 目标。@param trigger 原按钮。 */
+function selectDeleteResource(resourceID: string, trigger: HTMLButtonElement): void {
+  const item = settledList()?.find(entry => entry.id === resourceID);
+  if (!item || !canDeleteItem(item) || selectedResource.value) return;
+  selectResource(resourceID, trigger, "delete");
 }
 /** 保持精确当前身份筛选键，不取消其他资源查询。@returns 当前列表键。 */
 function currentListKey(): KnowledgeBaseQueryKey {
@@ -276,11 +303,11 @@ function isSelectionCurrent(selection: Readonly<KnowledgeBaseListSelection>): bo
     && selection.tenantID === account.value?.tenant.id && selection.creator === creator.value
     && selection.contextGeneration === contextGeneration.value;
 }
-/** 新选择同步使旧宿主失效；只保存 ID 和归属，不复制卡片或草稿。@param resourceID 资源标识。@param trigger 原卡按钮。 */
-function selectResource(resourceID: string, trigger: HTMLButtonElement): void {
+/** 新选择同步使旧宿主失效；只保存 ID 和归属，不复制卡片或草稿。@param resourceID 资源标识。@param trigger 原卡按钮。@param action 共用槽中的编辑或删除动作。 */
+function selectResource(resourceID: string, trigger: HTMLButtonElement, action: "edit" | "delete" = "edit"): void {
   const item = settledList()?.find(entry => entry.id === resourceID);
   const current = account.value;
-  if (!current || !item || !canEditItem(item) || isSubmitting.value || isDialogOpen.value
+  if (!current || !item || !canEditItem(item) || selectedResource.value || isSubmitting.value || isDialogOpen.value
     || triggers.get(resourceID) !== trigger || !trigger.isConnected || trigger.disabled) return;
   selectedResource.value = undefined;
   refreshingToken = undefined;
@@ -288,7 +315,7 @@ function selectResource(resourceID: string, trigger: HTMLButtonElement): void {
   editFeedback.value = "";
   canRestoreFocus = true;
   isDialogOpen.value = false;
-  selectedResource.value = { token: Symbol("knowledge-list-selection"), resourceID, epoch: store.epoch,
+  selectedResource.value = { action, token: Symbol("knowledge-list-selection"), resourceID, epoch: store.epoch,
     userID: current.user.id, tenantID: current.tenant.id, creator: creator.value, contextGeneration: contextGeneration.value };
 }
 /** 原列表单次真重查以精确查询的网络事件和更新计数证明，允许结构共享同数组／同毫秒；失败或失效不确认，始终释放本订阅。@param selection 原选择。@returns 当前读取及观察器结算均确认才为 true，不代表未知写已成功。 */
@@ -373,7 +400,9 @@ function releaseSelection(token: symbol, feedback: string): void {
   const selection = selectedResource.value;
   if (!selection || selection.token !== token || !isSelectionCurrent(selection)) return;
   const receipt: KnowledgeBaseListFocusReceipt = { selection, selectionSequence: selectionSequence.value,
-    contextGeneration: contextGeneration.value, allowed: canRestoreFocus };
+    contextGeneration: contextGeneration.value, allowed: canRestoreFocus,
+    heading: selection.action === "delete" && (isKnowledgeBaseDeleted(JSON.stringify([selection.epoch,
+      selection.userID, selection.tenantID, selection.resourceID])) || !settledList()?.some(item => item.id === selection.resourceID)) };
   selectedResource.value = undefined;
   refreshingToken = undefined;
   editFeedback.value = feedback;
@@ -390,8 +419,14 @@ async function restoreSelectionFocus(receipt: KnowledgeBaseListFocusReceipt): Pr
   const item = settledList()?.find(entry => entry.id === selection.resourceID);
   const trigger = triggers.get(selection.resourceID);
   const active = document.activeElement;
+  if (active && active !== document.body && active !== trigger
+    && !active.closest(".knowledge-base-list-editor-host, .delete-knowledge-base-dialog")) return;
+  if (receipt.heading) {
+    canRestoreFocus = false;
+    listHeading.value?.focus({ preventScroll: true });
+    return;
+  }
   if (!item || !canEditItem(item) || !trigger?.isConnected || trigger.disabled) return;
-  if (active && active !== document.body && active !== trigger && !active.closest(".knowledge-base-list-editor-host")) return;
   canRestoreFocus = false;
   trigger.focus({ preventScroll: true });
 }
@@ -401,7 +436,7 @@ function trackSelectionFocus(event: FocusEvent): void {
   const target = event.target;
   if (!selection || !(target instanceof HTMLElement) || target === document.body) return;
   const trigger = triggers.get(selection.resourceID);
-  if (target.closest(".knowledge-base-list-editor-host") || target === trigger
+  if (target.closest(".knowledge-base-list-editor-host, .delete-knowledge-base-dialog") || target === trigger
     || target.closest<HTMLElement>(".knowledge-base-actions-menu, .knowledge-base-actions-menu__panel")?.dataset.resourceId === selection.resourceID) return;
   canRestoreFocus = false;
 }
@@ -417,7 +452,7 @@ watch(selectionContext, () => {
 /** 只在当前成功结算的真实列表判定消失或权限变化；成功收尾刷新由宿主保留写结果。 */
 watch(() => settledList(), result => {
   const selection = selectedResource.value;
-  if (!selection || !result || !isSelectionCurrent(selection) || refreshingToken === selection.token) return;
+  if (!selection || selection.action === "delete" || !result || !isSelectionCurrent(selection) || refreshingToken === selection.token) return;
   const item = result.find(entry => entry.id === selection.resourceID);
   if (!item || !canEditItem(item)) {
     canRestoreFocus = false;
@@ -456,7 +491,7 @@ watch(routeCreator, restoreCreator, { immediate: true, flush: "sync" });
 
 /** 打开新草稿；清理旧提示但不解除数据层未确认写入保护。 */
 function openCreateDialog(): void {
-  if (!canCreate.value || isSubmitting.value) return;
+  if (!canCreate.value || isSubmitting.value || selectedResource.value) return;
   selectedResource.value = undefined;
   refreshingToken = undefined;
   selectionSequence.value += 1;
@@ -527,6 +562,7 @@ watch(
     min-width: 0;
     max-width: 100%;
   }
+  &__list-heading { font-size: 16px; margin: 0 0 12px; }
   &__notice,
   &__permission {
     margin-bottom: 12px;
