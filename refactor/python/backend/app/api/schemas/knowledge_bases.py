@@ -9,9 +9,11 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from app.domain.knowledge_bases import (
     GO_WHITESPACE,
     SUPPORTED_STORAGE,
+    KnowledgeBaseFailure,
     invalid,
     storage_failure,
     unsupported_configuration,
+    validate_model_id,
 )
 
 DEFAULT_CONFIGS = {
@@ -84,12 +86,10 @@ class CreateKnowledgeBaseRequest(BaseModel):
             raise invalid("Unsupported knowledge base type")
         return "document"
 
-    @field_validator("embedding_model_id", "summary_model_id")
+    @field_validator("embedding_model_id", "summary_model_id", mode="before")
     @classmethod
     def validate_model(cls, value):
-        if value:
-            raise invalid("Models are not supported for empty knowledge bases")
-        return value
+        return validate_model_id(value)
 
 
 class PatchKnowledgeBaseRequest(BaseModel):
@@ -98,6 +98,13 @@ class PatchKnowledgeBaseRequest(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
     name: str | None = None
     description: str | None = None
+    embedding_model_id: str | None = None
+    summary_model_id: str | None = None
+
+    @field_validator("embedding_model_id", "summary_model_id", mode="before")
+    @classmethod
+    def validate_model(cls, value):
+        return validate_model_id(value)
 
     @field_validator("name", mode="before")
     @classmethod
@@ -226,8 +233,12 @@ def project_knowledge_base(row: dict, metadata: dict | None = None) -> dict:
         raise storage_failure()
     if row["creator_id"] is not None and type(row["creator_id"]) is not str:
         raise storage_failure()
-    outside = (row["type"] != "document" or bool(row["embedding_model_id"]) or
-               bool(row["summary_model_id"]) or bool(row["vector_store_id"]))
+    for key in ("embedding_model_id", "summary_model_id"):
+        try:
+            validate_model_id(row[key])
+        except KnowledgeBaseFailure:
+            raise storage_failure() from None
+    outside = row["type"] != "document" or bool(row["vector_store_id"])
     for name, defaults in DEFAULT_CONFIGS.items():
         value = configs[name]
         allowed = deepcopy(defaults)

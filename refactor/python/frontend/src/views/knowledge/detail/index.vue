@@ -35,7 +35,7 @@
             <p>以下是静态代码调用关系说明，不是实时运行追踪。</p>
             <p>列表真实 ID／当前地址 → 当前 me 账户与空间验证 → useKnowledgeBaseDetail → fetchKnowledgeBaseDetail → GET /api/v1/knowledge-bases/{id} → handler → service 授权 → repository 限定空间读取与统计 → 安全投影 → 只读展示。</p>
             <p>刷新时先恢复当前身份再读取详情，不用列表缓存替代；返回只进入固定知识库列表并保留合法的创建者筛选。</p>
-            <p>本页仅展示真实数据，不开放模型绑定、上传、删除或问答；静态说明不代表测试已通过或模型已就绪。</p>
+            <p>本页仅展示真实数据；模型关联在知识库列表编辑。尚未开放上传、索引或问答；静态说明不代表测试已通过或模型已就绪。</p>
         </AppExplanationPanel>
     </section>
 </template>

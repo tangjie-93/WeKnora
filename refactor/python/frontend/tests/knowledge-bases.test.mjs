@@ -47,6 +47,7 @@ const item = (overrides = {}) => ({
     id: '11111111-1111-4111-8111-111111111111', name: '真实空知识库', description: '', type: 'document',
     tenant_id: 1, creator_id: 'user-a', is_temporary: false, deleted_at: null,
     created_at: '2026-11-24T00:00:00Z', updated_at: '2026-11-24T00:00:00Z', embedding_model_id: '', summary_model_id: '',
+    model_bindings: { embedding: { configured: false, status: 'unconfigured', model: null }, summary: { configured: false, status: 'unconfigured', model: null } },
     chunking_config: { chunk_size: 0, chunk_overlap: 0, separators: null }, image_processing_config: { model_id: '' },
     vlm_config: { enabled: false, model_id: '', model_name: '', base_url: '', api_key: '', interface_type: '' },
     asr_config: { enabled: false, model_id: '', language: '' }, storage_provider_config: { provider: 'local' },
@@ -196,7 +197,7 @@ test('synchronous duplicate submit lock, successful creation refresh failure sta
     const hook = mount(); await settle(); const pending = hook.submit({ name: 'one' });
     assert.equal(await hook.submit({ name: 'duplicate' }), false); assert.equal(posts, 1);
     failList = true; gate.resolve(response({ success: true, data: item() }));
-    assert.equal(await pending, true); assert.match(hook.submitError.value, /已创建.*列表刷新未成功/);
+    assert.equal(await pending, true); assert.match(hook.submitError.value, /已创建.*读取未完成/);
     assert.equal(hook.isSubmitting.value, false);
 });
 

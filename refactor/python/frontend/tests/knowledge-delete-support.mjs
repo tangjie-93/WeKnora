@@ -11,7 +11,8 @@ import { QueryClient, VueQueryPlugin } from '@tanstack/vue-query';
 const directory = await mkdtemp(join(tmpdir(), 'weknora-delete-unit-'));
 const names = ['types/knowledge-bases','api/client','api/auth','api/model-write-state','api/knowledge-base-write-state',
     'api/knowledge-bases','stores/session','hooks/useSession','hooks/useKnowledgeBaseDetail',
-    'hooks/useKnowledgeBaseEdit','hooks/useKnowledgeBases','hooks/useKnowledgeBaseDelete'];
+    'hooks/useKnowledgeBaseEdit','hooks/useKnowledgeBases','hooks/useKnowledgeBaseDelete',
+    'api/models','hooks/useKnowledgeBaseModelOptions'];
 for (const name of names) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     let output = ts.transpileModule(source, { compilerOptions: {
@@ -32,6 +33,8 @@ const {useKnowledgeBaseDetail} = await load('hooks/useKnowledgeBaseDetail');
 const {useKnowledgeBases} = await load('hooks/useKnowledgeBases');
 const {useKnowledgeBaseEdit} = await load('hooks/useKnowledgeBaseEdit');
 const {useKnowledgeBaseDelete} = await load('hooks/useKnowledgeBaseDelete');
+export const {useKnowledgeBaseModelOptions} = await load('hooks/useKnowledgeBaseModelOptions');
+export const modelRegistry = await load('api/model-write-state');
 export const A='11111111-1111-4111-8111-111111111111', B='22222222-2222-4222-8222-222222222222';
 export const path=`/api/v1/knowledge-bases/${A}`;
 export const success={success:true,message:'Knowledge base deleted successfully'};
@@ -53,7 +56,8 @@ export const account=(user='user-a',tenant=1,role='owner')=>({
 });
 export const item=(overrides={})=>({id:A,name:'合成空库',description:'',type:'document',tenant_id:1,creator_id:'user-a',
     is_temporary:false,deleted_at:null,created_at:'2026-12-05T00:00:00Z',updated_at:'2026-12-05T00:00:00Z',
-    embedding_model_id:'',summary_model_id:'',chunking_config:{chunk_size:0,chunk_overlap:0,separators:null},
+    embedding_model_id:'',summary_model_id:'',
+    model_bindings: { embedding: { configured: false, status: 'unconfigured', model: null }, summary: { configured: false, status: 'unconfigured', model: null } },chunking_config:{chunk_size:0,chunk_overlap:0,separators:null},
     image_processing_config:{model_id:''},vlm_config:{enabled:false,model_id:'',model_name:'',base_url:'',api_key:'',interface_type:''},
     asr_config:{enabled:false,model_id:'',language:''},storage_provider_config:{provider:'local'},
     storage_config:{secret_id:'',secret_key:'',region:'',bucket_name:'',app_id:'',path_prefix:'',provider:''},

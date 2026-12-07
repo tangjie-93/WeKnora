@@ -51,6 +51,7 @@ const item = (overrides = {}) => ({
     id: '11111111-1111-4111-8111-111111111111', name: '真实空知识库', description: '', type: 'document',
     tenant_id: 1, creator_id: 'user-a', is_temporary: false, deleted_at: null,
     created_at: '2026-11-24T00:00:00Z', updated_at: '2026-11-24T00:00:00Z', embedding_model_id: '', summary_model_id: '',
+    model_bindings: { embedding: { configured: false, status: 'unconfigured', model: null }, summary: { configured: false, status: 'unconfigured', model: null } },
     chunking_config: { chunk_size: 0, chunk_overlap: 0, separators: null }, image_processing_config: { model_id: '' },
     vlm_config: { enabled: false, model_id: '', model_name: '', base_url: '', api_key: '', interface_type: '' },
     asr_config: { enabled: false, model_id: '', language: '' }, storage_provider_config: { provider: 'local' },
@@ -288,8 +289,8 @@ test('old finally cannot clear new same-resource verification lock after close/r
     const writeGate=deferred(),readGate=deferred();let writes=0,holdReads=false;
     globalThis.fetch=async(_url,options)=>options.method==='PATCH'?(writes++,writeGate.promise):(holdReads?readGate.promise:success());
     const {editor}=mount();await settle();await editor.open();editor.draft.value.name='old';const old=editor.submit();await settle();editor.close();
-    holdReads=true;const fresh=editor.open();await settle();assert.equal(editor.isVerifying.value,true);
-    writeGate.reject(TypeError('late'));await old;assert.equal(editor.isVerifying.value,true);assert.equal(editor.canSubmit.value,false);
+    holdReads=true;const fresh=editor.open();await settle();assert.equal(editor.isOpening.value,true);
+    writeGate.reject(TypeError('late'));await old;assert.equal(editor.isOpening.value,true);assert.equal(editor.canSubmit.value,false);
     readGate.resolve(success());await fresh;await settle();assert.equal(editor.phase.value,'uncertain');assert.equal(writes,1);
 });
 test('unknown survives unmount and new instance requires real GET plus acknowledgment',async()=>{
@@ -322,7 +323,7 @@ for(const policyCase of ['GET','unauthenticated','wrong-path','query','wrong-sta
 });
 for(const state of ['success','unknown'])test(`resolved retry without new raw cache cannot verify ${state}`,async()=>{
     globalThis.fetch=async(_url,options)=>options.method==='PATCH'?(state==='unknown'?Promise.reject(TypeError('lost')):sourced({success:true,data:item({name:'new'})})):success();
-    const {editor}=mount(ref(A),{retryDetail:async()=>{}});await settle();await editor.open();editor.draft.value.name='new';await editor.submit();
+    let stopRetry=false,hook;const {editor,hook:realHook}=mount(ref(A),{retryDetail:async()=>{if(!stopRetry)await hook.retry();}});hook=realHook;await settle();await editor.open();assert.equal(editor.isOpen.value,true);stopRetry=true;editor.draft.value.name='new';await editor.submit();
     assert.equal(editor.phase.value,state==='success'?'saved-unread':'uncertain');await editor.verify();editor.acknowledgeVerification();
     assert.equal(editor.canSubmit.value,false);assert.ok(registry.getKnowledgeBaseWrite(JSON.stringify([store.epoch,'user-a',1,A])));
 });
@@ -375,9 +376,9 @@ test('attempt2 evidence cannot transfer via fetch rejection to another request o
     }
 });
 test('attempt2 observer mismatch after real retry cannot unlock unknown',async()=>{
-    const observed=ref();let hook;globalThis.fetch=async(_url,options)=>options.method==='PATCH'?Promise.reject(TypeError('lost')):success();
-    const mounted=mount(ref(A),{detail:computed(()=>observed.value),retryDetail:async()=>{await hook.retry();await settle();observed.value={...hook.detail.value};}});hook=mounted.hook;
-    await settle();observed.value=hook.detail.value;await mounted.editor.open();mounted.editor.draft.value.name='draft';await mounted.editor.submit();await mounted.editor.verify();mounted.editor.acknowledgeVerification();
+    const observed=ref();let hook,breakProof=false;globalThis.fetch=async(_url,options)=>options.method==='PATCH'?Promise.reject(TypeError('lost')):success();
+    const mounted=mount(ref(A),{detail:computed(()=>observed.value),retryDetail:async()=>{await hook.retry();await settle();observed.value=breakProof?{...hook.detail.value}:hook.detail.value;}});hook=mounted.hook;
+    await settle();observed.value=hook.detail.value;await mounted.editor.open();assert.equal(mounted.editor.isOpen.value,true);breakProof=true;mounted.editor.draft.value.name='draft';await mounted.editor.submit();await mounted.editor.verify();mounted.editor.acknowledgeVerification();
     assert.equal(mounted.editor.canSubmit.value,false);assert.equal(mounted.editor.phase.value,'uncertain');
 });
 test('attempt2 raw reference replacement after successful verification invalidates proof',async()=>{
@@ -455,8 +456,8 @@ test('r5 acknowledgment new baseline revalidates old historical draft intention'
 });
 
 test('attempt2 cancellation immediately after read before proof publication keeps registry',async()=>{
-    let editor,hook;globalThis.fetch=async(_url,options)=>options.method==='PATCH'?Promise.reject(TypeError('lost')):success();
-    const mounted=mount(ref(A),{retryDetail:async()=>{await hook.retry();editor.close();}});editor=mounted.editor;hook=mounted.hook;
-    await settle();await editor.open();editor.draft.value.name='new';await editor.submit();await editor.verify();editor.acknowledgeVerification();
+    let editor,hook,cancelRead=false;globalThis.fetch=async(_url,options)=>options.method==='PATCH'?Promise.reject(TypeError('lost')):success();
+    const mounted=mount(ref(A),{retryDetail:async()=>{await hook.retry();if(cancelRead)editor.close();}});editor=mounted.editor;hook=mounted.hook;
+    await settle();await editor.open();assert.equal(editor.isOpen.value,true);editor.draft.value.name='new';await editor.submit();cancelRead=true;await editor.verify();editor.acknowledgeVerification();
     assert.equal(editor.isOpen.value,false);assert.equal(registry.getKnowledgeBaseWrite(JSON.stringify([store.epoch,'user-a',1,A])).state,'uncertain');
 });

@@ -68,7 +68,7 @@ def test_empty_create_exact_dto_persistence_and_audit(kb):
         "extract_config", "faq_config", "question_generation_config", "auto_tag_config", "wiki_config",
         "storage_provider_config", "profile_config", "knowledge_count", "chunk_count", "is_processing",
         "processing_count", "share_count", "is_pinned", "pinned_at", "capabilities", "vector_store_source",
-        "vector_store_status",
+        "vector_store_status", "model_bindings",
     }
     assert set(item) == expected_fields
     assert item["name"] == "知识库 😀 内部  空白" and item["description"] == "  原样\n描述  "
@@ -102,7 +102,7 @@ def test_empty_create_exact_dto_persistence_and_audit(kb):
     {}, {"name": ""}, {"name": " \u0085　  "}, {"name": "😀" * 256},
     {"name": 1}, {"name": None}, {"name": True}, {"name": "ok", "description": None},
     {"name": "ok", "description": "😀" * 4001}, {"name": "ok", "type": "faq"},
-    {"name": "ok", "type": "wiki"}, {"name": "ok", "embedding_model_id": "model"},
+    {"name": "ok", "type": "wiki"}, {"name": "ok", "embedding_model_id": "invalid model"},
     {"name": "ok", "summary_model_id": None},
     *[{"name": "ok", field: None} for field in (
         "id", "tenant_id", "creator_id", "created_at", "deleted_at", "knowledge_count", "capabilities",
@@ -309,7 +309,7 @@ def test_cr002_valid_nullable_extension_503_vs_wrong_scalar_500(kb, column, vali
 
 @pytest.mark.parametrize("column,value,status,code", [
     ("chunking_config", "{", 500, 1007), ("vlm_config", "[]", 500, 1007),
-    ("asr_config", '{"enabled":1}', 500, 1007), ("embedding_model_id", "real-model", 503, 1008),
+    ("asr_config", '{"enabled":1}', 500, 1007), ("embedding_model_id", "invalid model", 500, 1007),
     ("type", "faq", 503, 1008), ("chunking_config", '{"chunk_size":100}', 503, 1008),
 ])
 def test_stored_config_failure_classification(kb, column, value, status, code):

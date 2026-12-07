@@ -30,13 +30,14 @@ const PATCH_REFUSALS: Readonly<Record<number, Readonly<Record<number, readonly s
         1000: Object.freeze(['Invalid knowledge base ID', 'Unsupported knowledge base query parameters',
             'Content-Type must be application/json', 'Unsupported knowledge base fields', 'Invalid knowledge base request',
             'name cannot be empty', 'Knowledge base name exceeds 255 characters',
-            'Knowledge base description exceeds 4000 characters', 'Knowledge base request body exceeds 1 MiB']),
+            'Knowledge base description exceeds 4000 characters', 'Knowledge base request body exceeds 1 MiB',
+            'Invalid knowledge base model ID', 'Knowledge base model type does not match purpose']),
         1010: Object.freeze(['Authentication token is too long', 'X-Tenant-ID must be a positive integer']),
     }),
     401: Object.freeze({ 1001: Object.freeze(['Invalid or expired authentication token']) }),
     403: Object.freeze({ 1002: Object.freeze(['Current workspace or membership is unavailable',
         'Current workspace does not match authentication', 'Knowledge base update is not permitted']) }),
-    404: Object.freeze({ 1003: Object.freeze(['knowledge base not found']) }),
+    404: Object.freeze({ 1003: Object.freeze(['knowledge base not found', 'Knowledge base model not found']) }),
 });
 
 /** 查询同一请求的真实失败记录；复制错误、篡改公开属性或错令牌均不能获得凭证。@param error 捕获错误。@param requestToken 原请求令牌。@param path 原资源路径。@param method 原写入方法，默认编辑。@returns 冻结副本或 undefined。 */

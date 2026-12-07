@@ -147,7 +147,7 @@ def test_unicode_codepoint_and_go_space(kb, name):
 @pytest.mark.parametrize('column,value,status,code', [
     ('chunking_config', '{', 500, 1007), ('vlm_config', '{"api_key":3}', 500, 1007),
     ('vlm_config', '{"api_key":"synthetic-secret"}', 503, 1008),
-    ('embedding_model_id', 'synthetic-model', 503, 1008),
+    ('embedding_model_id', 'invalid model', 500, 1007),
 ])
 def test_original_configuration_not_repaired_or_leaked(kb, column, value, status, code):
     identifier = create(kb).json()['data']['id']

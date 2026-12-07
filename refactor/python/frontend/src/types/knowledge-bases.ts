@@ -8,8 +8,8 @@ export interface CreateKnowledgeBaseInput {
     name: string;
     description?: string;
     type?: 'document' | '';
-    embedding_model_id?: '';
-    summary_model_id?: '';
+    embedding_model_id?: string;
+    summary_model_id?: string;
 }
 export interface KnowledgeBaseChunkingConfig {
     chunk_size: number;
@@ -60,8 +60,9 @@ export interface KnowledgeBaseView {
     deleted_at: null;
     chunking_config: KnowledgeBaseChunkingConfig;
     image_processing_config: { model_id: string };
-    embedding_model_id: '';
-    summary_model_id: '';
+    embedding_model_id: string;
+    summary_model_id: string;
+    model_bindings: { embedding: KnowledgeBaseModelBinding; summary: KnowledgeBaseModelBinding };
     vlm_config: KnowledgeBaseVlmConfig;
     asr_config: KnowledgeBaseAsrConfig;
     storage_provider_config: { provider: string } | null;
@@ -89,6 +90,7 @@ export interface KnowledgeBaseView {
 }
 export type KnowledgeBaseQueryKey = readonly ['knowledge-bases', number, string, number, KnowledgeBaseCreator];
 export interface KnowledgeBaseOwnership {
+    roleSignature: string;
     epoch: number;
     userID: string;
     tenantID: number;
@@ -110,6 +112,7 @@ export interface UseKnowledgeBasesReturn {
 }
 export interface CreateKnowledgeBaseDialogProps {
     modelValue: boolean;
+    scope: string;
     isSubmitting: boolean;
     submitError: string;
     canCreate: boolean;
@@ -153,10 +156,27 @@ export interface KnowledgeBaseDetailRetryAttempt {
 }
 export type KnowledgeBaseDetailContext = readonly [KnowledgeBaseDetailQueryKey, boolean];
 
-export interface PatchKnowledgeBaseInput { name?: string; description?: string }
+export interface KnowledgeBaseModelMetadata {
+    id: string; name: string; display_name: string; type: 'Embedding' | 'KnowledgeQA'; status: 'active';
+}
+export type KnowledgeBaseModelBinding = { configured: false; status: 'unconfigured'; model: null }
+    | { configured: true; status: 'unavailable'; model: null }
+    | { configured: true; status: 'configured_unchecked'; model: KnowledgeBaseModelMetadata };
+export interface KnowledgeBaseModelOption { id: string; label: string }
+export interface KnowledgeBaseModelOptionsData { embedding: KnowledgeBaseModelOption[]; summary: KnowledgeBaseModelOption[] }
+export type KnowledgeBaseModelOptionsStatus = 'idle' | 'loading' | 'success' | 'empty' | 'error' | 'identity-invalid';
+export interface UseKnowledgeBaseModelOptionsOptions { enabled: ComputedRef<boolean>; scope: ComputedRef<string> }
+export interface UseKnowledgeBaseModelOptionsReturn {
+    status: ComputedRef<KnowledgeBaseModelOptionsStatus>;
+    embeddingOptions: ComputedRef<KnowledgeBaseModelOption[]>;
+    summaryOptions: ComputedRef<KnowledgeBaseModelOption[]>;
+    message: ComputedRef<string>;
+    retry: () => Promise<void>;
+}
+export interface PatchKnowledgeBaseInput { name?: string; description?: string; embedding_model_id?: string; summary_model_id?: string }
 export type KnowledgeBaseEditPhase = 'idle' | 'editing' | 'saving' | 'verifying'
     | 'rejected' | 'uncertain' | 'saved-unread' | 'verified';
-export interface KnowledgeBaseEditDraft { name: string; description: string }
+export interface KnowledgeBaseEditDraft { name: string; description: string; embedding_model_id: string; summary_model_id: string }
 export interface UseKnowledgeBaseEditOptions {
     resourceID: ComputedRef<string>;
     account: CurrentAccountView['account'];
@@ -175,6 +195,9 @@ export interface UseKnowledgeBaseEditReturn {
     phase: Readonly<Ref<KnowledgeBaseEditPhase>>;
     message: Readonly<Ref<string>>;
     draft: Ref<KnowledgeBaseEditDraft>;
+    baseline: Readonly<Ref<KnowledgeBaseEditDraft>>;
+    modelOptionsScope: ComputedRef<string>;
+    isOpening: Readonly<Ref<boolean>>;
     nameError: Readonly<Ref<string>>;
     descriptionError: Readonly<Ref<string>>;
     nameLength: Readonly<Ref<number>>;

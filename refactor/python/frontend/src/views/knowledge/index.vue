@@ -123,7 +123,8 @@
             </header>
             <p class="knowledge-page__description">{{ item.description || "未填写描述" }}</p>
             <p class="knowledge-page__model-state">
-              <span>{{ !item.embedding_model_id && !item.summary_model_id ? "模型未配置" : "存在模型配置，当前不可用" }}</span>
+              <span>文本嵌入：{{ bindingLabel(item.model_bindings.embedding) }}</span>
+              <span>摘要／知识问答：{{ bindingLabel(item.model_bindings.summary) }}</span>
               <span>向量引擎不可用</span>
             </p>
             <dl class="knowledge-page__counts">
@@ -155,6 +156,7 @@
       <CreateKnowledgeBaseDialog
         :key="dialogScope"
         v-model="isDialogOpen"
+        :scope="dialogScope"
         :is-submitting="isSubmitting"
         :submit-error="submitError"
         :can-create="canCreate"
@@ -188,7 +190,7 @@
 </template>
 
 <script setup lang="ts">
-import type { KnowledgeBaseCreator, KnowledgeBaseListFocusReceipt, KnowledgeBaseListSelection, KnowledgeBaseQueryKey, KnowledgeBaseView } from "../../types/knowledge-bases";
+import type { KnowledgeBaseModelBinding, KnowledgeBaseCreator, KnowledgeBaseListFocusReceipt, KnowledgeBaseListSelection, KnowledgeBaseQueryKey, KnowledgeBaseView } from "../../types/knowledge-bases";
 import { computed, nextTick, onBeforeUnmount, ref, shallowRef, toRaw, watch } from "vue";
 import { useQueryClient } from "@tanstack/vue-query";
 import { useSessionStore } from "../../stores/session";
@@ -205,6 +207,11 @@ import { errorMessage } from "../../api/client";
 import { useKnowledgeBases } from "../../hooks/useKnowledgeBases";
 import { useSession } from "../../hooks/useSession";
 
+/** 三态仅表示配置，不声明连接或引擎就绪。@param binding 安全投影。@returns 展示标签。 */
+function bindingLabel(binding: KnowledgeBaseModelBinding): string {
+  return binding.status === 'unconfigured' ? '未配置' : binding.status === 'unavailable' ? '配置不可用'
+    : `${binding.model.display_name || binding.model.name} · 已配置但未检测`;
+}
 const route = useRoute();
 const router = useRouter();
 /** 规范化当前地址中的创建者筛选，排除多值和未知值。@returns 合法单值筛选，缺省或非法时返回 all。 */
@@ -230,7 +237,7 @@ const { signOut, isLoggingOut } = useSession();
 const isDialogOpen = ref(false);
 const dialogScope = computed(() =>
   account.value
-    ? `${account.value.user.id}:${account.value.tenant.id}:${creator.value}`
+    ? JSON.stringify([store.epoch, account.value.user.id, account.value.tenant.id, account.value.memberships, creator.value])
     : "no-verified-account",
 );
 

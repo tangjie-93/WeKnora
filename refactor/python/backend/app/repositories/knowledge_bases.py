@@ -54,7 +54,8 @@ def probe_capacity(connection, tenant_id):
 def insert_knowledge_base(connection, payload, identity, kb_id, now, provider, backend_id):
     values = {"id": kb_id, "name": payload.name, "description": payload.description,
               "tenant_id": identity.tenant["id"], "creator_id": identity.user["id"], "type": "document",
-              "embedding_model_id": "", "summary_model_id": "", "is_temporary": 0,
+              "embedding_model_id": payload.embedding_model_id,
+              "summary_model_id": payload.summary_model_id, "is_temporary": 0,
               "vector_store_id": None, "storage_backend_id": backend_id,
               "created_at": now, "updated_at": now, "deleted_at": None,
               "storage_provider_config": json.dumps({"provider": provider}) if provider else None}
@@ -87,10 +88,14 @@ def update_knowledge_base_basics(connection, tenant_id, kb_id, payload, now):
     """Write only present basic fields and time, preserving even omitted SQL NULLs."""
     result = connection.execute(
         "UPDATE knowledge_bases SET name = CASE WHEN ? THEN ? ELSE name END, "
-        "description = CASE WHEN ? THEN ? ELSE description END, updated_at = ? "
+        "description = CASE WHEN ? THEN ? ELSE description END, "
+        "embedding_model_id = CASE WHEN ? THEN ? ELSE embedding_model_id END, "
+        "summary_model_id = CASE WHEN ? THEN ? ELSE summary_model_id END, updated_at = ? "
         "WHERE tenant_id = ? AND id = ? AND deleted_at IS NULL AND is_temporary = 0",
         ("name" in payload.model_fields_set, payload.name,
-         "description" in payload.model_fields_set, payload.description, now, tenant_id, kb_id))
+         "description" in payload.model_fields_set, payload.description,
+         "embedding_model_id" in payload.model_fields_set, payload.embedding_model_id,
+         "summary_model_id" in payload.model_fields_set, payload.summary_model_id, now, tenant_id, kb_id))
     if result.rowcount != 1:
         raise storage_failure()
 
@@ -109,6 +114,21 @@ def list_knowledge_bases(connection, tenant_id, user_id, creator):
         f"SELECT {COLUMN_SQL} FROM knowledge_bases WHERE {VISIBLE}{condition} "
         "ORDER BY created_at DESC, id DESC LIMIT ?", parameters).fetchall()
     return [dict(row) for row in rows]
+
+
+def load_authorized_model_metadata(connection, tenant_id, ids):
+    """Read at most one classifier batch of authorized metadata, never parameters."""
+    from app.domain.models import MAX_MODELS
+    from app.repositories.models import COLUMN_SQL as MODEL_COLUMNS
+
+    if not ids:
+        return []
+    if len(ids) > MAX_MODELS:
+        raise storage_failure()
+    slots = ",".join("?" for _ in ids)
+    return [dict(row) for row in connection.execute(
+        f"SELECT {MODEL_COLUMNS} FROM models WHERE tenant_id = ? AND id IN ({slots}) "
+        "AND deleted_at IS NULL AND is_builtin = 0 AND managed_by = ''", (tenant_id, *ids)).fetchall()]
 
 
 def load_list_metadata(connection, tenant_id, user_id, rows):
@@ -513,7 +533,8 @@ def insert_update_activity(connection, identity, kb, changed_fields):
     """Insert a bounded update-only audit without descriptions, configs or request bodies."""
     role = next(member["role"] for member in identity.memberships
                 if member["tenant_id"] == identity.tenant["id"])
-    fields = [field for field in ("name", "description") if field in changed_fields]
+    fields = [field for field in ("name", "description", "embedding_model_id", "summary_model_id")
+              if field in changed_fields]
     connection.execute(
         "INSERT INTO audit_logs (tenant_id, actor_user_id, actor_role, action, target_type, target_id, "
         "request_path, request_method, outcome, details, scope_type, scope_id, created_at) "

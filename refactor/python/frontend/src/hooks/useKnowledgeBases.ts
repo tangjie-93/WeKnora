@@ -3,7 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/vue-query';
 import type { QueryFunctionContext } from '@tanstack/vue-query';
 import { ApiError } from '../api/client';
 import { isKnowledgeBaseDeleted } from '../api/knowledge-base-write-state';
-import { createKnowledgeBase, fetchKnowledgeBases } from '../api/knowledge-bases';
+import { createKnowledgeBase, fetchKnowledgeBaseDetail, fetchKnowledgeBases } from '../api/knowledge-bases';
 import { useSessionStore } from '../stores/session';
 import { useCurrentAccount } from './useSession';
 import type { CreateKnowledgeBaseInput, KnowledgeBaseCreator, KnowledgeBaseOwnership, KnowledgeBaseQueryKey, KnowledgeBaseView, UseKnowledgeBasesReturn } from '../types/knowledge-bases';
@@ -27,8 +27,14 @@ export function useKnowledgeBases(): UseKnowledgeBasesReturn {
     const ownerKey = computed(() => `${store.epoch}:${account.value?.user.id || ''}:${account.value?.tenant.id || 0}`);
     const queryKey = computed<KnowledgeBaseQueryKey>(() => ['knowledge-bases', store.epoch,
         account.value?.user.id || '', account.value?.tenant.id || 0, creator.value]);
+    const roleSignature = computed(() => account.value?.memberships.filter(item => item.tenant_id === account.value?.tenant.id)
+        .map(item => item.role).join('|') || '');
     const isEnabled = computed(() => !disposed && !!account.value && !!store.accessToken && !store.pendingLogout
-        && account.value.user.is_active && account.value.memberships.some(item => item.tenant_id === account.value?.tenant.id));
+        && accountQuery.isSuccess.value && !accountQuery.isFetching.value && account.value.user.is_active
+        && Number.isSafeInteger(account.value.tenant.id) && account.value.tenant.id > 0
+        && account.value.tenant.status === 'active' && account.value.tenant.deleted_at === null
+        && account.value.memberships.some(item => item.tenant_id === account.value?.tenant.id
+            && ['owner', 'admin', 'contributor', 'viewer'].includes(item.role)));
     const canCreate = computed(() => isEnabled.value && !!account.value?.memberships.some(item =>
         item.tenant_id === account.value?.tenant.id && ['owner', 'admin', 'contributor'].includes(item.role)));
 
@@ -36,14 +42,15 @@ export function useKnowledgeBases(): UseKnowledgeBasesReturn {
     function captureOwner(): KnowledgeBaseOwnership | undefined {
         const current = account.value;
         if (disposed || !isEnabled.value || !current) return undefined;
-        return { epoch: store.epoch, userID: current.user.id, tenantID: current.tenant.id,
+        return { roleSignature: roleSignature.value, epoch: store.epoch, userID: current.user.id, tenantID: current.tenant.id,
             creator: creator.value, generation: contextGeneration };
     }
     /** 校验归属及页面代际；每个异步分支都必须重新判断。@param owner 原归属。@returns 是否仍可操作当前页面。 */
     function owns(owner: KnowledgeBaseOwnership): boolean {
         const current = captureOwner();
         return !!current && current.epoch === owner.epoch && current.userID === owner.userID
-            && current.tenantID === owner.tenantID && current.creator === owner.creator && current.generation === owner.generation;
+            && current.tenantID === owner.tenantID && current.roleSignature === owner.roleSignature
+            && current.creator === owner.creator && current.generation === owner.generation;
     }
     /** 产生无敏感上下文的逻辑取消。@returns 仅用于阻止旧结果回填的错误。 */
     function cancelled(): ApiError { return new ApiError('知识库请求归属已变更。', 0, 0, 'cancelled'); }
@@ -111,6 +118,7 @@ export function useKnowledgeBases(): UseKnowledgeBasesReturn {
         }
     }
     watch(queryKey, changeContext, { flush: 'sync' });
+    watch(roleSignature, () => changeContext(queryKey.value, queryKey.value), { flush: 'sync' });
 
     /** 取消旧列表后提升代际，再读取当前归属；失败不假报空列表。@param owner 原归属。@returns 成功且仍归属当前页面时为 true。 */
     async function refreshOwnedList(owner: KnowledgeBaseOwnership): Promise<boolean> {
@@ -161,11 +169,18 @@ export function useKnowledgeBases(): UseKnowledgeBasesReturn {
             if (created.tenant_id !== owner.tenantID || created.creator_id !== owner.userID) {
                 throw new ApiError('创建响应归属不匹配，请先刷新列表核对。', 0, 0, 'contract');
             }
+            let detailRead = false;
+            try {
+                const detail = await fetchKnowledgeBaseDetail(created.id, controller.signal);
+                if (!ownsSubmission()) return false;
+                detailRead = detail.tenant_id === owner.tenantID && detail.creator_id === owner.userID;
+            } catch { /* 已确认创建，详情失败不反转提交成功，不重发 POST。 */ }
+            if (!ownsSubmission()) return false;
             let refreshed = false;
             try { refreshed = await refreshOwnedList(owner); }
             catch { /* 已确认创建，重查失败不能改写创建结果。 */ }
             if (!ownsSubmission()) return false;
-            submitError.value = refreshed ? '' : '知识库已创建，但列表刷新未成功；请重试列表，不要再次提交创建。';
+            submitError.value = refreshed && detailRead ? '' : '知识库已创建，但读取未完成；请重试详情或列表，不要再次提交创建。';
             return true;
         } catch (error) {
             if (!ownsSubmission()) return false;

@@ -31,13 +31,43 @@ function hasConfigurations(value: Record<string, unknown>): boolean {
         && hasFields(value.capabilities, ['vector', 'keyword', 'wiki', 'graph', 'faq'], 'boolean')
         && ['extract_config', 'faq_config', 'question_generation_config', 'auto_tag_config', 'wiki_config', 'profile_config'].every(key => value[key] === null);
 }
+/** 验证空串或完整模型标识，不接受末尾换行。@param value 未可信标识。@returns 是否合法。 */
+function isModelID(value: unknown): value is string {
+    return typeof value === 'string' && (value === '' || /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/.test(value) && !/\s/.test(value));
+}
+/** 校验精确绑定及用途、状态、顶层标识的一致性，拒绝秘密扩展字段。@param value 绑定对象。@param id 顶层标识。@param purpose 用途。@returns 是否安全。 */
+function isBinding(value: unknown, id: unknown, purpose: string): boolean {
+    if (!isModelID(id) || !isRecord(value) || Object.keys(value).length !== 3
+        || !['configured', 'status', 'model'].every(key => Object.hasOwn(value, key))) return false;
+    if (!id) return value.configured === false && value.status === 'unconfigured' && value.model === null;
+    if (value.configured !== true) return false;
+    if (value.status === 'unavailable') return value.model === null;
+    const model = value.model;
+    return value.status === 'configured_unchecked' && isRecord(model) && Object.keys(model).length === 5
+        && ['id', 'name', 'display_name', 'type', 'status'].every(key => Object.hasOwn(model, key))
+        && model.id === id && model.type === purpose && model.status === 'active'
+        && typeof model.name === 'string' && /^[A-Za-z0-9][A-Za-z0-9._:/-]{0,254}$/.test(model.name)
+        && !/\p{C}/u.test(model.name) && typeof model.display_name === 'string'
+        && [...model.display_name].length <= 255 && !/\p{C}/u.test(model.display_name)
+        && model.display_name.trim() === model.display_name;
+}
 /** 验证知识库关键字段及全部公开配置；不接受缺失数组、标识、计数或时间。@param value 未可信 JSON。@returns 是否为冻结的知识库投影。 */
 function isKnowledgeBase(value: unknown): value is KnowledgeBaseView {
-    return isRecord(value) && typeof value.id === 'string' && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value.id)
+    const required = ['id', 'name', 'type', 'description', 'tenant_id', 'creator_id', 'is_temporary', 'created_at',
+        'updated_at', 'deleted_at', 'chunking_config', 'image_processing_config', 'embedding_model_id', 'summary_model_id',
+        'model_bindings', 'vlm_config', 'asr_config', 'storage_provider_config', 'storage_config', 'indexing_strategy',
+        'extract_config', 'faq_config', 'question_generation_config', 'auto_tag_config', 'wiki_config', 'profile_config',
+        'knowledge_count', 'chunk_count', 'is_processing', 'processing_count', 'share_count', 'is_pinned', 'pinned_at',
+        'capabilities', 'vector_store_source', 'vector_store_status'];
+    const optional = ['vector_store_id', 'storage_backend_id', 'creator_name'];
+    return isRecord(value) && required.every(key => Object.hasOwn(value, key))
+        && Object.keys(value).every(key => required.includes(key) || optional.includes(key)) && typeof value.id === 'string' && /^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/i.test(value.id)
         && typeof value.name === 'string' && value.name.length > 0 && typeof value.description === 'string'
         && value.type === 'document' && isCount(value.tenant_id) && value.tenant_id > 0 && typeof value.creator_id === 'string'
         && value.is_temporary === false && value.deleted_at === null && isTimestamp(value.created_at) && isTimestamp(value.updated_at)
-        && value.embedding_model_id === '' && value.summary_model_id === '' && hasConfigurations(value)
+        && isRecord(value.model_bindings) && Object.keys(value.model_bindings).length === 2
+        && isBinding(value.model_bindings.embedding, value.embedding_model_id, 'Embedding')
+        && isBinding(value.model_bindings.summary, value.summary_model_id, 'KnowledgeQA') && hasConfigurations(value)
         && ['knowledge_count', 'chunk_count', 'processing_count', 'share_count'].every(key => isCount(value[key]))
         && typeof value.is_processing === 'boolean' && typeof value.is_pinned === 'boolean'
         && (value.pinned_at === null || isTimestamp(value.pinned_at))
@@ -150,6 +180,12 @@ function mappedPatchFailure(error: unknown, requestToken: symbol): KnowledgeBase
 export function isKnowledgeBasePatchRejection(error: unknown, requestToken: symbol): error is ApiError {
     return mappedPatchFailure(error, requestToken)?.evidence.phase === 'response';
 }
+/** 仅私有响应凭证可识别模型选择拒绝，不把主体404当作可重选。@param error 当前错误。@param requestToken 当次令牌。@returns 是否允许保留草稿重选。 */
+export function isKnowledgeBaseModelSelectionRejection(error: unknown, requestToken: symbol): boolean {
+    const evidence = mappedPatchFailure(error, requestToken)?.evidence;
+    return evidence?.phase === 'response' && ['Invalid knowledge base model ID',
+        'Knowledge base model type does not match purpose', 'Knowledge base model not found'].includes(evidence.message);
+}
 /** 独立识别本地预检或公共客户端未派发失败，不冒称服务器拒绝。@param error 编辑错误。@param requestToken 当前尝试令牌。@returns 是否证明未派发。 */
 export function isKnowledgeBasePatchNotDispatched(error: unknown, requestToken: symbol): boolean {
     return mappedPatchFailure(error, requestToken)?.evidence.phase === 'not-dispatched';
@@ -168,6 +204,10 @@ function patchFailure(error: unknown, requestToken: symbol, path: string,
         else if (error.status === 403) message = '未保存：当前账户没有编辑权限，请先刷新账户与权限。';
         else message = '未保存：知识库不存在或当前空间不可访问，请返回列表。';
     }
+    if (evidence?.phase === 'response' && ['Invalid knowledge base model ID',
+        'Knowledge base model type does not match purpose', 'Knowledge base model not found'].includes(evidence.message)) {
+        message = '未保存：所选模型不存在、不可访问或用途不匹配，请重新选择或清空关联。';
+    }
     const mapped = new ApiError(message, error.status, error.code, error.kind);
     if (evidence) mappedPatchFailures.set(mapped, Object.freeze({ requestToken, path,
         evidence: Object.freeze({ ...evidence }), errorMessage: mapped.message, errorKind: mapped.kind }));
@@ -179,7 +219,8 @@ export async function patchKnowledgeBase(id: string, input: PatchKnowledgeBaseIn
     const path = `/api/v1/knowledge-bases/${id}`;
     try {
         if (id.length !== 36 || !/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)
-            || !isRecord(input) || Object.keys(input).some(key => !['name', 'description'].includes(key) || typeof input[key] !== 'string')) {
+            || !isRecord(input) || Object.keys(input).some(key => !['name', 'description', 'embedding_model_id', 'summary_model_id'].includes(key) || typeof input[key] !== 'string'
+                || ['embedding_model_id', 'summary_model_id'].includes(key) && !isModelID(input[key]))) {
             const error = new ApiError('知识库编辑输入不符合约定。', 400, 1000);
             throw patchFailure(error, requestToken, path,
                 { phase: 'not-dispatched', status: 400, code: 1000, message: '保存请求尚未发送。' });

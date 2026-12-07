@@ -54,7 +54,7 @@ test('preserves heading, creation, filter, cards, recovery, permissions and expl
         '暂时无法验证当前账户与空间', '@click="accountQuery.refetch()"',
         '@click="signOut"', '知识库列表读取失败，不代表空间为空',
         'aria-label="当前空间知识库列表"', 'v-for="item in items"', ':key="item.id"',
-        'class="knowledge-page__item"', '{{ item.name }}', '模型未配置', '向量引擎不可用',
+        'class="knowledge-page__item"', '{{ item.name }}', 'item.model_bindings.embedding', '向量引擎不可用',
         'class="knowledge-page__card-link"', 'class="knowledge-page__counts"',
         '<el-collapse class="knowledge-page__explanation"',
         '<el-collapse-item title="本次操作如何工作？" name="call-chain"',

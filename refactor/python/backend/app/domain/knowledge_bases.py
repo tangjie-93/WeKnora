@@ -29,6 +29,15 @@ def invalid(message: str = "Invalid knowledge base request") -> KnowledgeBaseFai
     return KnowledgeBaseFailure(400, 1000, message)
 
 
+def validate_model_id(value):
+    """Accept an empty clearing value or the complete existing model identifier."""
+    from app.domain.models import MODEL_ID_PATTERN
+
+    if type(value) is not str or (value and re.fullmatch(MODEL_ID_PATTERN, value) is None):
+        raise invalid("Invalid knowledge base model ID")
+    return value
+
+
 def validate_knowledge_base_id(kb_id: str) -> None:
     """Require the complete UUID text without normalizing its case or whitespace."""
     if _KNOWLEDGE_BASE_ID.fullmatch(kb_id) is None:

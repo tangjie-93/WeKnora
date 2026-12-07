@@ -147,7 +147,9 @@ def test_request_contracts_preserve_strict_defaults_and_processed_name_limit(sch
     assert spec["properties"]["description"]["maxLength"] == 4000
     assert spec["properties"]["type"]["enum"] == ["", "document"]
     for field in ("embedding_model_id", "summary_model_id"):
-        assert spec["properties"][field]["enum"] == [""]
+        assert "enum" not in spec["properties"][field]
+        assert re.fullmatch(spec["properties"][field]["pattern"], "legal-model")
+        assert not re.fullmatch(spec["properties"][field]["pattern"], "a\n")
     with pytest.raises(ValidationError):
         CreateKnowledgeBaseRequest(name=1)
     with pytest.raises(ValidationError):
@@ -156,7 +158,8 @@ def test_request_contracts_preserve_strict_defaults_and_processed_name_limit(sch
     assert body["required"] is True
     content = body["content"]["application/json"]
     assert resolve(schema, content["schema"]) == spec
-    assert_shape(schema, spec, content["example"])
+    for example in content["examples"].values():
+        assert_shape(schema, spec, example["value"])
 
 
 def test_auth_character_byte_limits_refresh_alias_and_cr001_multiline_password(schema):

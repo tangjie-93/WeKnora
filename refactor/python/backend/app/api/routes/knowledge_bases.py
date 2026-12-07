@@ -114,7 +114,7 @@ def list_knowledge_bases(request: Request):
 
 @router.patch(KNOWLEDGE_BASE_DETAIL_PATH)
 async def patch_knowledge_base(request: Request, id: str):
-    """Accept only an explicit two-field patch and return the committed safe detail."""
+    """Accept only an explicit four-field patch and return the committed safe detail."""
     raw, tenant_id = auth.bearer(request), auth.requested_tenant_id(request)
     if request.query_params.multi_items():
         raise invalid("Unsupported knowledge base query parameters")

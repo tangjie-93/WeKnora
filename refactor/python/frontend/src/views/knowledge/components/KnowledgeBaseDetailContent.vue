@@ -26,22 +26,28 @@
         </el-card>
         <el-card shadow="never">
             <template #header><h3>模型与索引配置</h3></template>
-            <div class="knowledge-detail-content__tags"><el-tag type="warning" effect="plain">模型未配置</el-tag><el-tag type="info" effect="plain">向量引擎不可用</el-tag></div>
+            <div class="knowledge-detail-content__tags"><el-tag type="info" effect="plain">模型配置未检测连接</el-tag><el-tag type="info" effect="plain">向量引擎不可用</el-tag></div>
             <dl class="knowledge-detail-content__metadata">
-                <div><dt>向量模型</dt><dd>未配置</dd></div>
-                <div><dt>摘要模型</dt><dd>未配置</dd></div>
+                <div><dt>文本嵌入</dt><dd>{{ bindingLabel(detail.model_bindings.embedding) }}<br /><code>{{ detail.embedding_model_id || '无关联' }}</code></dd></div>
+                <div><dt>摘要／知识问答</dt><dd>{{ bindingLabel(detail.model_bindings.summary) }}<br /><code>{{ detail.summary_model_id || '无关联' }}</code></dd></div>
                 <div><dt>向量索引配置</dt><dd>{{ detail.indexing_strategy.vector_enabled ? '开启' : '关闭' }}</dd></div>
                 <div><dt>关键词索引配置</dt><dd>{{ detail.indexing_strategy.keyword_enabled ? '开启' : '关闭' }}</dd></div>
             </dl>
-            <p class="knowledge-detail-content__notice">索引开关仅表示保存的配置，不代表模型或引擎已就绪。本页只读，不开放上传、模型绑定、编辑、删除或问答。</p>
+            <p class="knowledge-detail-content__notice">索引开关仅表示保存的配置，不代表模型或引擎已就绪。模型关联可在知识库列表编辑；本页只读，上传、索引和问答尚未开放。</p>
         </el-card>
     </div>
 </template>
 
 <script setup lang="ts">
-import type { KnowledgeBaseDetailContentProps } from '../../../types/knowledge-bases';
+import type { KnowledgeBaseDetailContentProps, KnowledgeBaseModelBinding } from '../../../types/knowledge-bases';
 
 defineProps<KnowledgeBaseDetailContentProps>();
+
+/** 仅展示三态安全投影，不将 active 称为连接成功。@param binding 服务端安全绑定。@returns 用途状态与安全显示名。 */
+function bindingLabel(binding: KnowledgeBaseModelBinding): string {
+    return binding.status === 'unconfigured' ? '未配置' : binding.status === 'unavailable' ? '配置不可用'
+        : `${binding.model.display_name || binding.model.name} · 已配置但未检测`;
+}
 
 /** 将真实服务端时间转为本地显示，不以当前时间填补缺失字段。@param value 服务端时间。@returns 本地可读时间，无法解析时保留原文。 */
 function formatDate(value: string): string {

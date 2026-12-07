@@ -203,7 +203,7 @@ def test_detail_real_statistics_current_user_pin_and_nullable_creator(kb):
     ("vlm_config", '{"api_key":"synthetic-secret"}', 503, 1008),
     ("cos_config", '{"secret_key":"synthetic-secret"}', 503, 1008),
     ("vlm_config", '{"api_key":3}', 500, 1007), ("chunking_config", "{", 500, 1007),
-    ("embedding_model_id", "synthetic-model", 503, 1008), ("updated_at", "not-time", 500, 1007),
+    ("embedding_model_id", "invalid model", 500, 1007), ("updated_at", "not-time", 500, 1007),
 ])
 def test_detail_corruption_and_supported_scope_do_not_leak(kb, column, value, status, code):
     identifier = create(kb).json()["data"]["id"]

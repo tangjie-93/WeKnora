@@ -14,6 +14,8 @@
                 <el-button v-else-if="error?.status === 401 || error?.status === 403" @click="accountQuery.refetch()">重新验证账户与空间</el-button>
             </template>
             <p v-else-if="!editor.canEdit.value">当前最新详情不允许编辑，请关闭并重新核对账户与资源。</p>
+            <el-button v-else :loading="editor.isOpening.value" @click="openWhenReady">重试读取并打开编辑</el-button>
+            <p v-if="editor.message.value">{{ editor.message.value }}</p>
             <p v-if="hostMessage">{{ hostMessage }}</p>
             <el-button @click="closeHost">关闭</el-button>
         </section>
@@ -24,6 +26,8 @@
                     <dl v-if="status === 'success' && detail && ownsSelection()">
                         <dt>名称</dt><dd>{{ detail.name }}</dd>
                         <dt>描述</dt><dd>{{ detail.description || '未填写描述' }}</dd>
+                        <dt>文本嵌入关联</dt><dd><code>{{ detail.embedding_model_id || '无关联' }}</code> · {{ bindingLabel(detail.model_bindings.embedding) }}</dd>
+                        <dt>摘要／知识问答关联</dt><dd><code>{{ detail.summary_model_id || '无关联' }}</code> · {{ bindingLabel(detail.model_bindings.summary) }}</dd>
                         <dt>更新时间</dt><dd>{{ detail.updated_at }}</dd>
                     </dl>
                     <p v-else>当前值暂不可用，请使用原核对按钮重试读取；不会用列表快照替代。</p>
@@ -34,13 +38,18 @@
 </template>
 
 <script setup lang="ts">
-import type { KnowledgeBaseListEditorHostEmits, KnowledgeBaseListEditorHostProps } from '../../../types/knowledge-bases';
+import type { KnowledgeBaseModelBinding, KnowledgeBaseListEditorHostEmits, KnowledgeBaseListEditorHostProps } from '../../../types/knowledge-bases';
 import { computed, nextTick, onBeforeUnmount, onMounted, onUnmounted, ref, toRaw, watch } from 'vue';
 import { getKnowledgeBaseWrite } from '../../../api/knowledge-base-write-state';
 import { useKnowledgeBaseDetail } from '../../../hooks/useKnowledgeBaseDetail';
 import { useKnowledgeBaseEdit } from '../../../hooks/useKnowledgeBaseEdit';
 import EditKnowledgeBaseDialog from './EditKnowledgeBaseDialog.vue';
 
+/** 恢复区以三态安全元数据核对关联，不返回秘密。@param binding 当前绑定。@returns 状态与安全名称。 */
+function bindingLabel(binding: KnowledgeBaseModelBinding): string {
+    return binding.status === 'unconfigured' ? '未配置' : binding.status === 'unavailable' ? '配置不可用'
+        : `${binding.model.display_name || binding.model.name} · 已配置但未检测`;
+}
 const props = defineProps<KnowledgeBaseListEditorHostProps>();
 const emit = defineEmits<KnowledgeBaseListEditorHostEmits>();
 const selection = props.selection;
@@ -74,8 +83,9 @@ async function openWhenReady(): Promise<void> {
     try {
         await editor.open();
         if (!ownsSelection()) return;
+        if (!editor.isOpen.value) openedOnce = false;
     } catch {
-        if (ownsSelection()) hostMessage.value = '编辑准备尚未完成，请关闭后重新选择；不会自动保存。';
+        if (ownsSelection()) { openedOnce = false; hostMessage.value = '编辑准备尚未完成，请关闭后重新选择；不会自动保存。'; }
     }
 }
 /** 首读重试仅复用原只读 Hook 的互斥与真实 GET；失败由当前安全状态展示。@returns 过期分支不更新反馈或锁。 */

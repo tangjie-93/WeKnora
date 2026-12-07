@@ -139,11 +139,14 @@ def test_schema_detail_addition_preserves_every_previous_operation_and_component
     baseline = docs_app.openapi()
     for path, operations in baseline["paths"].items():
         for method, operation in operations.items():
-            if path == "/api/v1/knowledge-bases/{id}":
+            if path in {"/api/v1/knowledge-bases/{id}", "/api/v1/knowledge-bases", "/api/v1/knowledge-bases/create"}:
                 continue
             assert current["paths"][path][method] == operation
+    changed_contracts = {"CreateKnowledgeBaseRequest", "PatchKnowledgeBaseRequest", "KnowledgeBaseCreated",
+                         "KnowledgeBaseListed", "KnowledgeBaseDetail", "Error"}
     for name, component in baseline["components"]["schemas"].items():
-        assert current["components"]["schemas"][name] == component
+        if name not in changed_contracts:
+            assert current["components"]["schemas"][name] == component
     assert len(current["components"]["schemas"]) > len(baseline["components"]["schemas"])
     assert "Authorize" in current["info"]["description"]
     assert "登录" in current["info"]["description"]
@@ -164,7 +167,7 @@ def test_patch_metadata_preserves_head_operations_and_optional_nonnull_schema(do
     resource = "/api/v1/knowledge-bases/{id}"
     for path, operations in baseline["paths"].items():
         for method, operation in operations.items():
-            if path == resource and method == "patch":
+            if path in {resource, "/api/v1/knowledge-bases", "/api/v1/knowledge-bases/create"}:
                 continue
             observed = deepcopy(current["paths"][path][method])
             if path == resource and method == "get":
@@ -172,12 +175,15 @@ def test_patch_metadata_preserves_head_operations_and_optional_nonnull_schema(do
                 observed["responses"]["405"]["description"] = operation["responses"]["405"]["description"]
                 observed["responses"]["405"]["headers"]["Allow"] = operation["responses"]["405"]["headers"]["Allow"]
             assert observed == operation
+    changed_contracts = {"CreateKnowledgeBaseRequest", "PatchKnowledgeBaseRequest", "KnowledgeBaseCreated",
+                         "KnowledgeBaseListed", "KnowledgeBaseDetail", "Error"}
     for name, component in baseline["components"]["schemas"].items():
-        assert current["components"]["schemas"][name] == component
+        if name not in changed_contracts:
+            assert current["components"]["schemas"][name] == component
     patch = current["paths"][resource]["patch"]
     assert set(patch["responses"]) == {"200", "400", "401", "403", "404", "405", "500", "503"}
     schema = current["components"]["schemas"]["PatchKnowledgeBaseRequest"]
     assert schema.get("required", []) == [] and schema["additionalProperties"] is False
-    assert set(schema["properties"]) == {"name", "description"}
+    assert set(schema["properties"]) == {"name", "description", "embedding_model_id", "summary_model_id"}
     assert all(v["type"] == "string" and "default" not in v for v in schema["properties"].values())
-    assert current["paths"][resource]["get"]["responses"]["405"]["headers"]["Allow"]["schema"]["const"] == "GET, PATCH"
+    assert current["paths"][resource]["get"]["responses"]["405"]["headers"]["Allow"]["schema"]["const"] == "GET, PATCH, DELETE"

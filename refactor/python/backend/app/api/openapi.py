@@ -19,6 +19,7 @@ AUTH = "/api/v1/auth"
 KNOWLEDGE = "/api/v1/knowledge-bases"
 KNOWLEDGE_DETAIL = f"{KNOWLEDGE}/{{id}}"
 DETAIL_ID_PATTERN = "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+MODEL_BINDING_ID_PATTERN = r"^(?:[A-Za-z0-9][A-Za-z0-9._:-]{0,63})?$(?![\s\S])"
 DATE = "2026-01-01T00:00:00Z"
 ACCESS_TOKEN = "EXAMPLE_ACCESS_TOKEN_NOT_VALID"
 REFRESH_TOKEN = "EXAMPLE_REFRESH_TOKEN_NOT_VALID"
@@ -66,7 +67,7 @@ def _build_request_schemas() -> dict[str, Any]:
         description="必填非空刷新令牌，最多 4096 个 UTF-8 字节；字段名为 refreshToken。",
         minLength=1, examples=[REFRESH_TOKEN], **{"x-max-utf8-bytes": 4096, "writeOnly": True})
     create = schemas["CreateKnowledgeBaseRequest"]
-    create["description"] = "仅接受五个严格字符串字段；配置、上传和模型不是本次请求能力。"
+    create["description"] = "仅接受五个严格字符串字段；可关联当前租户模型配置，不外呼、不检测连接。"
     create["properties"]["name"].update(
         description="按 Go unicode.IsSpace 对应的 GO_WHITESPACE 去除首尾空白后，须非空且最多 255 字符。"
         "限制作用于处理后值，不限制原始填充空白长度（仍受请求体上限约束）；名称可重复。",
@@ -75,10 +76,12 @@ def _build_request_schemas() -> dict[str, Any]:
     create["properties"]["type"].update(
         description="仅接受空字符串或 document，输出统一为 document。", enum=["", "document"])
     for key, label in (("embedding_model_id", "嵌入"), ("summary_model_id", "摘要")):
-        create["properties"][key].update(description=f"{label}模型标识，本轮仅接受空字符串。", enum=[""])
+        create["properties"][key].update(description=f"{label}模型标识，空串或省略为未配置；"
+                                          "非空须为当前租户对应 Embedding/KnowledgeQA 用途的 active 支持配置。",
+                                          pattern=MODEL_BINDING_ID_PATTERN, maxLength=64)
     patch = schemas["PatchKnowledgeBaseRequest"]
     patch["description"] = (
-        "仅两个可省略的严格字符串字段；显式 null、未知字段、重复键与非法 Unicode 均拒绝。"
+        "四个可省略的严格字符串字段；显式 null、未知字段、重复键与非法 Unicode 均拒绝。"
         "省略保留存储原值（包括历史 NULL）；空描述清空；空对象仍更新时间并审计。")
     patch["properties"] = {
         "name": _field("string", "按 Go GO_WHITESPACE 去首尾空白后须为 1–255 个 Unicode 码点；"
@@ -88,6 +91,10 @@ def _build_request_schemas() -> dict[str, Any]:
         "description": _field("string", "0–4000 个 Unicode 码点，保留换行及空白；空字符串清空。",
                               maxLength=4000),
     }
+    for key, purpose in (("embedding_model_id", "Embedding"), ("summary_model_id", "KnowledgeQA")):
+        patch["properties"][key] = _field("string", f"{purpose} 关联：省略保留，空串清空且不要求旧模型存在；"
+                                          "非空值在同一写事务重新授权并验证，不检测连接，不允许 null。",
+                                          pattern=MODEL_BINDING_ID_PATTERN, maxLength=64)
     patch.pop("required", None)
     return schemas
 
@@ -131,7 +138,7 @@ def _build_response_schemas() -> dict[str, Any]:
         "Error": _object("普通业务错误；业务码不是 HTTP 状态码。", {
             "success": _field("boolean", "操作失败。", const=False),
             "error": _object("安全错误信息。", {
-                "code": _field("integer", "业务码：1000 业务请求，1001 未认证，1002 无权限，1006 限流，"
+                "code": _field("integer", "业务码：1000 业务请求，1001 未认证，1002 无权限，1003 资源不存在或不可见，1006 限流，"
                                "1007 内部或存储，1008 不可用，1010 参数。"),
                 "message": _field("string", "安全的错误说明。"),
                 "details": _field("null", "当前始终为 null，不包含原始输入或内部异常。"),
@@ -206,14 +213,41 @@ def _build_response_schemas() -> dict[str, Any]:
         }),
     }
     schemas.update(configs)
+    for label, purpose in (("Embedding", "Embedding"), ("Summary", "KnowledgeQA")):
+        model = _object("仅五字段安全元数据，active 不等于连接检测成功。", {
+            "id": _field("string", "非空模型标识，必须等于对应知识库顶层标识。",
+                         pattern=r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$(?![\s\S])", maxLength=64),
+            "name": _field("string", "模型名称。", minLength=1, maxLength=255),
+            "display_name": _field("string", "安全显示名，可为空。", maxLength=255),
+            "type": _field("string", "精确匹配绑定用途。", const=purpose),
+            "status": _field("string", "配置状态，不是检测结果。", const="active"),
+        })
+        schemas[f"Knowledge{label}Binding"] = {"description": "三态精确绑定；不可见不暴露名称或原因。", "oneOf": [
+            _object("顶层标识为空。", {
+                "configured": {"const": False, "type": "boolean", "description": "是否已配置关联；未配置时固定为 false。"},
+                "status": {"const": "unconfigured", "type": "string", "description": "关联状态：未配置，对应顶层模型标识为空串。"},
+                "model": {"type": "null", "description": "未配置模型，无模型元数据，固定为 null。"}}),
+            _object("已配置但不可用，顶层标识非空。", {
+                "configured": {"const": True, "type": "boolean", "description": "是否已配置关联；不可用的既有关联仍固定为 true。"},
+                "status": {"const": "unavailable", "type": "string", "description": "关联状态：配置不可用，不透露具体原因。"},
+                "model": {"type": "null", "description": "配置不可用时不返回名称或元数据，固定为 null。"}}),
+            _object("已配置但未检测，顶层标识等于 model.id。", {
+                "configured": {"const": True, "type": "boolean", "description": "是否已配置关联；已配置但未检测时固定为 true。"},
+                "status": {"const": "configured_unchecked", "type": "string",
+                           "description": "关联状态：已配置但未检测，不表示连接成功或模型可用。"}, "model": model}),
+        ]}
+    schemas["KnowledgeModelBindings"] = _object("当前事务快照内的安全关联；普通模式引用不能验证跨字段相等。", {
+        "embedding": _ref("KnowledgeEmbeddingBinding", "文本嵌入用途的安全三态关联，仅对应 Embedding 模型。"),
+        "summary": _ref("KnowledgeSummaryBinding", "摘要与知识问答用途的安全三态关联，仅对应 KnowledgeQA 模型。")})
     kb = {
         "id": _field("string", "知识库标识。"), "name": _field("string", "处理后的知识库名称。"),
         "description": _field("string", "描述；历史 null 投影为空字符串。"),
         "type": _field("string", "当前仅支持文档知识库。", const="document"),
         "tenant_id": _field("integer", "所属空间标识。"),
         "creator_id": _field("string", "创建者标识；历史空创建者投影为空字符串。"),
-        "embedding_model_id": _field("string", "嵌入模型标识，当前为空。", const=""),
-        "summary_model_id": _field("string", "摘要模型标识，当前为空。", const=""),
+        "embedding_model_id": _field("string", "嵌入模型标识，空串为未配置。", pattern=MODEL_BINDING_ID_PATTERN, maxLength=64),
+        "summary_model_id": _field("string", "摘要模型标识，空串为未配置。", pattern=MODEL_BINDING_ID_PATTERN, maxLength=64),
+        "model_bindings": _ref("KnowledgeModelBindings", "必需的三态安全关联，不含参数、凭据或地址。"),
         "is_temporary": _field("boolean", "当前可见记录均为非临时知识库。", const=False),
         "created_at": _field("string", "创建时间，UTC RFC3339。", format="date-time"),
         "updated_at": _field("string", "更新时间，UTC RFC3339。", format="date-time"),
@@ -296,7 +330,7 @@ def _build_detail_schemas(schemas: dict[str, Any]) -> dict[str, Any]:
     detail = deepcopy(schemas["KnowledgeBaseListed"])
     detail["description"] = (
         "独立读取且已授权的单资源详情，不从列表截取；公开字段集合有意与列表相同。"
-        "仅当前空间未删除、非临时的文档知识库，空模型和受支持配置子集。"
+        "仅当前空间未删除、非临时的文档知识库，安全模型三态关联和受支持配置子集。"
         "限定单资源、当前空间及当前用户富化统计、置顶和真实创建者名；聚合失败不伪造零值。"
     )
     properties = detail["properties"]
@@ -340,7 +374,7 @@ def _build_examples() -> dict[str, Any]:
               "created_at": DATE, "updated_at": DATE, "deleted_at": None}
     memberships = [{"tenant_id": 1, "tenant_name": "虚构示例空间", "role": "owner"}]
     current_user = {key: value for key, value in user.items() if key != "deleted_at"}
-    kb = {"id": "docs-knowledge-base-id", "name": "虚构示例知识库", "description": "仅文档示例", "type": "document",
+    kb = {"id": "00000000-0000-4000-8000-000000000001", "name": "虚构示例知识库", "description": "仅文档示例", "type": "document",
           "tenant_id": 1, "creator_id": "docs-user-id", "embedding_model_id": "", "summary_model_id": "",
           "is_temporary": False, "created_at": DATE, "updated_at": DATE, "deleted_at": None,
           "chunking_config": {"chunk_size": 0, "chunk_overlap": 0, "separators": None},
@@ -359,13 +393,25 @@ def _build_examples() -> dict[str, Any]:
           "knowledge_count": 0, "chunk_count": 0, "processing_count": 0, "is_processing": False,
           "share_count": 0, "is_pinned": False, "pinned_at": None,
           "vector_store_source": "unavailable", "vector_store_status": "unavailable"}
+    kb["model_bindings"] = {key: {"configured": False, "status": "unconfigured", "model": None}
+                            for key in ("embedding", "summary")}
     listed = deepcopy(kb)
     listed.update(creator_name="docs-user", knowledge_count=2, chunk_count=4, processing_count=1,
                   is_processing=True, share_count=1, is_pinned=True, pinned_at=DATE,
                   storage_backend_id="docs-storage-backend-id")
     detail = deepcopy(listed)
     detail.update(id="00000000-0000-4000-8000-000000000001", name="虚构只读详情示例知识库")
+    bound = deepcopy(kb)
+    for key, field, purpose, model_id in (("embedding", "embedding_model_id", "Embedding", "embedding-example"),
+                                          ("summary", "summary_model_id", "KnowledgeQA", "summary-example")):
+        bound[field] = model_id
+        bound["model_bindings"][key] = {"configured": True, "status": "configured_unchecked", "model": {
+            "id": model_id, "name": model_id, "display_name": "虚构用途模型", "type": purpose, "status": "active"}}
+    unavailable = deepcopy(bound)
+    unavailable["model_bindings"]["embedding"] = {"configured": True, "status": "unavailable", "model": None}
     return {
+        "KnowledgeBoundSuccess": {"success": True, "data": bound},
+        "KnowledgeUnavailableSuccess": {"success": True, "data": unavailable},
         "RegisterSuccess": {"success": True, "message": "Registration successful", "user": user},
         "LoginSuccess": {"success": True, "message": "Login successful", "user": deepcopy(user),
                          "active_tenant": tenant, "memberships": memberships,
@@ -421,7 +467,7 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
         (KNOWLEDGE, "get", "知识库管理", "获取知识库列表", ("返回当前空间非临时、未删除的知识库，viewer 也可读取。"
          "无分页；过滤前可见记录超过 100 即 503/1008。排序：当前用户置顶优先、置顶时间降序、创建时间降序、标识降序。"),
          "KnowledgeListSuccess", "200", None, True),
-        (KNOWLEDGE_BASE_CREATE_PATH, "post", "知识库管理", "创建知识库", ("仅 owner/admin/contributor 可创建；当前不支持模型、上传或检索。"
+        (KNOWLEDGE_BASE_CREATE_PATH, "post", "知识库管理", "创建知识库", ("仅 owner/admin/contributor 可创建；支持模型关联配置，未开放上传或检索，不外呼、不检测连接。"
          "已有 100 个时返回 400/1000。名称可重复，无幂等承诺，响应丢失后不建议自动重试。"
          "提交后审计失败不改变成功结果。"), "KnowledgeCreateSuccess", "201", "CreateKnowledgeBaseRequest", True),
         ("/health", "get", "服务健康", "检查应用存活", ("仅检查 HTTP 应用存活，不检查数据库、模型、存储或依赖就绪。"
@@ -477,6 +523,19 @@ def _build_operation_metadata() -> dict[tuple[str, str], dict[str, Any]]:
     operations[KNOWLEDGE_BASE_CREATE_PATH, "post"]["requestBody"]["content"]["application/json"]["example"] = {
         "name": "虚构示例知识库", "description": "仅文档示例", "type": "document",
         "embedding_model_id": "", "summary_model_id": ""}
+    create_operation = operations[KNOWLEDGE_BASE_CREATE_PATH, "post"]
+    create_operation["description"] += " 关联字段省略或空串为未配置；非空在同事务重新授权用途和 active 支持配置。"
+    create_operation["requestBody"]["content"]["application/json"].pop("example", None)
+    create_operation["requestBody"]["content"]["application/json"]["examples"] = {
+        "unconfigured": {"value": {"name": "虚构空知识库"}},
+        "bindings": {"value": {"name": "虚构双绑定知识库", "embedding_model_id": "embedding-example",
+                                  "summary_model_id": "summary-example"}}}
+    create_operation["responses"]["201"]["content"]["application/json"]["examples"]["bindings"] = {
+        "value": examples["KnowledgeBoundSuccess"]}
+    for path, method in ((KNOWLEDGE, "get"),):
+        operations[path, method]["description"] += " model_bindings 为未配置/已配置未检测/不可用三态；不返回参数、地址和凭据。"
+        operations[path, method]["responses"]["200"]["content"]["application/json"]["examples"]["unavailable"] = {
+            "value": {"success": True, "data": [examples["KnowledgeUnavailableSuccess"]["data"]]}}
     _add_error_metadata(operations)
     operations[KNOWLEDGE_DETAIL, "get"] = _build_detail_operation(tenant, no_store, examples)
     operations[KNOWLEDGE_DETAIL, "patch"] = _build_patch_operation(tenant, no_store, examples)
@@ -526,12 +585,12 @@ def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
         response["content"]["application/json"]["schema"] = _ref("KnowledgeDetailError")
         responses[status] = response
     responses["405"] = {
-        "description": "普通单段资源仅注册 GET/PATCH，其他方法（含 HEAD/OPTIONS）返回框架式错误，无业务码。"
+        "description": "普通单段资源仅注册 GET/PATCH/DELETE，其他方法（含 HEAD/OPTIONS）返回框架式错误，无业务码。"
         "精确 /api/v1/knowledge-bases/create 是保留创建路径，其全部非 POST 方法改为 Allow: POST；"
         "该保留路径不是详情读取操作，不因动态路由或 UUID 校验而接管。",
         "headers": {**deepcopy(no_store), "Allow": {
-            "description": "普通单段错误方法精确为 GET, PATCH；精确保留 /create 非 POST 方法精确为 POST。",
-            "schema": {"type": "string", "const": "GET, PATCH"}, "example": "GET, PATCH",
+            "description": "普通单段错误方法精确为 GET, PATCH, DELETE；精确保留 /create 非 POST 方法精确为 POST。",
+            "schema": {"type": "string", "const": "GET, PATCH, DELETE"}, "example": "GET, PATCH, DELETE",
         }},
         "content": {"application/json": {
             "schema": _object("框架方法拒绝，不含 success/error 或业务码。", {
@@ -555,19 +614,20 @@ def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
             "（含 GET/HEAD/OPTIONS/PUT/PATCH/DELETE/TRACE 及扩展方法）在鉴权、查询、标识验证、"
             "正文读取与下游路由前统一 405 {detail:\"Method Not Allowed\"}、精确 Allow: POST 及 no-store。"
             "POST /create 保持既有创建合同；不增加保留路径 GET/HEAD/OPTIONS 或全方法占位操作。"
-            "其他单段资源错误方法为 405、Allow: GET, PATCH（含 HEAD/OPTIONS，不自动支持 HEAD）；"
+            "其他单段资源错误方法为 405、Allow: GET, PATCH, DELETE（含 HEAD/OPTIONS，不自动支持 HEAD）；"
             "普通非法标识（如 /not-a-uuid、/CREATE）的 GET 仍为 400/1000，无凭据可先 401，"
             "不是方法错误。HEAD 无响应正文遵循服务端协议层规则。"
             "尾斜杠和嵌套未注册路径保留框架 404 {detail:\"Not Found\"}，不是业务资源 404，"
             "不改变 redirect_slashes=false。所有详情成功和错误均 Cache-Control: no-store。"
             "跨空间、缺失、删除和临时资源统一 404/1003 knowledge base not found，不全局探测存在性；"
             "这是与原版存在但未授权时可返回 403/1002 的明确差异。"
-            "现已通过 PATCH 提供名称和描述基础编辑；仍排除组织共享、共享智能体、接口密钥、模型绑定、"
-            "上传、删除和问答，不声称完整兼容。"
+            "现已通过 PATCH 提供名称、描述和两个模型关联的编辑；仍排除组织共享、共享智能体、接口密钥、"
+            "上传和问答，不声称完整兼容。"
             "公开字段集合有意等同当前列表，但不是列表缓存；仅当前已授权单资源复用限定聚合，"
             "最多既有 5 批查询，真实富化文档/分块/处理中/分享数量、当前用户置顶及可得创建者名。"
             "此列表式富化是相对原版详情的局部扩展；失败不以零值降级，不作列表容量探测。"
-            "空模型、固定禁用配置及 null 扩展组成当前成功子集，profile_config 仅响应常量，"
+            "模型三态安全关联、固定禁用配置及 null 扩展组成当前成功子集；不可见绑定降级 unavailable，"
+            "不暴露原因或名称，损坏仍为 500；active 不等于检测成功。profile_config 仅响应常量，"
             "不查询画像列或模型秘密，不外呼。秘密兼容字段必须为空；合法非空秘密或其他超子集配置为 503，"
             "损坏类型为 500，不序列化原值。能力/索引标记不表示模型或引擎可用。"
             "不新增详情正文限额或读取限流，原创建、认证和模型限制不变。"
@@ -587,11 +647,11 @@ def _build_detail_operation(tenant: dict[str, Any], no_store: dict[str, Any],
 
 def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
                            examples: dict[str, Any]) -> dict[str, Any]:
-    """Add the two-field write contract without changing existing operation metadata."""
+    """Describe four-field updates and safe association rejection contracts."""
     operation = _build_detail_operation(tenant, no_store, examples)
-    operation["summary"] = "编辑知识库名称与描述"
+    operation["summary"] = "编辑知识库名称、描述与模型关联"
     operation["description"] = (
-        "仅修改当前空间可见知识库的名称和描述，不是完整配置更新。仅有效访问令牌，不接受接口密钥；"
+        "仅修改当前空间可见知识库的名称、描述及 Embedding/KnowledgeQA 关联，不是任意配置更新。仅有效访问令牌，不接受接口密钥；"
         "Authorization: Bearer <access> 须恰好两段，方案名大小写不敏感，最多 4096 个 UTF-8 字节；"
         "Authorize 只输入令牌，不手写 Bearer 前缀。X-Tenant-ID 仅核对当前空间，不切换空间或授予权限。"
         "真实令牌、撤销、启用用户、当前空间、有效成员、可见资源及写入共用单连接 BEGIN IMMEDIATE 短事务。"
@@ -603,14 +663,16 @@ def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
         "含重复、空值、creator/agent_id/agent_source_tenant_id，单独空查询标记可视为无参数。"
         "仅 application/json，媒体类型取分号前部分去首尾空白后大小写不敏感匹配。UTF-8 单个 JSON 对象；"
         "拒绝顶层 null/数组、重复键、非有限常量、孤立代理码点、尾随数据、未知字段和显式 null/非字符串。"
-        "只有 name/description 可省略；省略保留原始存储值，包括历史 description NULL；描述不裁剪，空字符串清空。"
+        "name/description/embedding_model_id/summary_model_id 均可省略；省略保留原始存储值，"
+        "包括历史 description NULL；描述不裁剪，空字符串清空。模型关联空串清空，不要求旧模型存在。"
+        "仅显式非空关联在同事务重新授权，验证用途、active 与配置支持子集；不调用模型。"
         "name 按 GO_WHITESPACE 去边缘空白后为 1–255 个 Unicode 码点，description 为 0–4000 个码点，名称可重复。"
         "空对象和同值补丁也更新时间并审计；缺省字段不参与回写，未出现描述不会把 NULL 改为空字符串。"
         "授权后先检查原始配置：损坏为 500/1007，合法但超支持子集为 503/1008，不修复或默认化存储配置，"
-        "不回显秘密。固定参数 CASE UPDATE 只改出现的基础字段和 updated_at；归属、配置、关联、计数保持。"
+        "不回显秘密。固定参数 CASE UPDATE 只改出现的四字段和 updated_at；归属、其他配置、计数保持。"
         "事务内真实重新读取并以至多既有 5 批元数据查询富化统计、个人置顶和可得创建者名；安全详情投影成功后才提交。"
         "提交前异常回滚；提交后以可信空间/用户/当前成员角色独立最佳努力记录 kb.updated，"
-        "审计仅有有界名称和按 name,description 排序的实际 changed_fields，不记录正文、描述或配置。"
+        "审计仅有有界名称和按 name,description,embedding_model_id,summary_model_id 排序的实际 changed_fields，不记录正文、描述或配置。"
         "空补丁/同值补丁的 changed_fields 为空，历史 NULL 与空描述比较相同；审计失败不反转成功，不重试业务写。"
         "只以实际 200、success=true 及合法安全详情单对象确认成功；客户端随后独立 GET 核对持久化。"
         "无 ETag/版本号、If-Match、幂等键或 409 协议；每个出现字段最后提交者覆盖，不声称原版有乐观锁。"
@@ -623,7 +685,7 @@ def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
         "限额仅既有 POST /create 与非保留非空单段 PATCH；坏 UUID PATCH 也先限额，"
         "普通 GET、错方法、集合 PATCH、尾斜杠和嵌套不缓冲。精确小写解码 /api/v1/knowledge-bases/create "
         "全部非 POST（含 PATCH/HEAD/OPTIONS/TRACE 及扩展方法）在 receive/鉴权/下游前统一框架 405、"
-        "Allow: POST、no-store；普通单段错方法为 405、Allow: GET, PATCH，不自动开放 HEAD/OPTIONS。"
+        "Allow: POST、no-store；普通单段错方法为 405、Allow: GET, PATCH, DELETE，不自动开放 HEAD/OPTIONS。"
         "非保留坏标识的 GET/PATCH 是 400/1000（无凭据可先 401），/CREATE 不等于保留 create。"
         "尾斜杠/嵌套维持 redirect_slashes=false 的框架 404 {detail:\"Not Found\"}，无业务码；"
         "HEAD 无正文由协议层保证。所有业务成功/失败 no-store；不新增 413/422/429/409、限流桶或模型调用。"
@@ -631,7 +693,7 @@ def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
     )
     operation["requestBody"] = {
         "required": True,
-        "description": "最多 1 MiB 的严格 JSON 两字段部分更新；两字段均可省略但不允许 null。",
+        "description": "最多 1 MiB 的严格 JSON 四字段部分更新；均可省略但不允许 null；关联空串清空。",
         "content": {"application/json": {
             "schema": _ref("PatchKnowledgeBaseRequest"),
             "examples": {
@@ -639,6 +701,9 @@ def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
                 "nameOnly": {"summary": "省略描述保留原值", "value": {"name": "虚构更新名称"}},
                 "clearDescription": {"summary": "空描述清空，名称保留", "value": {"description": ""}},
                 "empty": {"summary": "空补丁仍更新时间并审计", "value": {}},
+                "replace": {"summary": "仅替换嵌入关联，其余省略保留", "value": {"embedding_model_id": "embedding-example"}},
+                "clear": {"summary": "清空失效旧关联，无需旧模型存在", "value": {"summary_model_id": ""}},
+                "bindings": {"summary": "双关联", "value": {"embedding_model_id": "embedding-example", "summary_model_id": "summary-example"}},
             },
         }},
     }
@@ -646,8 +711,17 @@ def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
     responses["200"]["description"] = "实际 200 才确认提交；data 为事务内真实读回并富化的严格安全详情。"
     success_example = deepcopy(examples["KnowledgeDetailSuccess"])
     success_example["data"].update(name="虚构更新名称", description="新版描述", updated_at="2026-01-01T00:00:01Z")
+    bound_example = deepcopy(success_example)
+    bound_example["data"].update({key: deepcopy(examples["KnowledgeBoundSuccess"]["data"][key])
+                                  for key in ("embedding_model_id", "summary_model_id", "model_bindings")})
+    cleared_example = deepcopy(bound_example)
+    cleared_example["data"]["summary_model_id"] = ""
+    cleared_example["data"]["model_bindings"]["summary"] = {
+        "configured": False, "status": "unconfigured", "model": None}
     responses["200"]["content"]["application/json"]["examples"] = {
-        "success": {"summary": "完整虚构更新读回；统计、置顶及创建者保持", "value": success_example}}
+        "success": {"summary": "完整虚构更新读回；统计、置顶及创建者保持", "value": success_example},
+        "bindings": {"summary": "双关联读回", "value": bound_example},
+        "clear": {"summary": "清空摘要关联读回", "value": cleared_example}}
     bad = {
         "mediaType": (1000, "Content-Type must be application/json"),
         "unsupportedFields": (1000, "Unsupported knowledge base fields"),
@@ -665,6 +739,13 @@ def _build_patch_operation(tenant: dict[str, Any], no_store: dict[str, Any],
     responses["403"]["content"]["application/json"]["examples"].update(
         _error_response("", {"updateDenied": (1002, "Knowledge base update is not permitted")})[
             "content"]["application/json"]["examples"])
+    responses["400"]["content"]["application/json"]["examples"].update(_error_response("", {
+        "modelID": (1000, "Invalid knowledge base model ID"),
+        "modelType": (1000, "Knowledge base model type does not match purpose")})["content"]["application/json"]["examples"])
+    responses["404"]["content"]["application/json"]["examples"].update(_error_response("", {
+        "modelNotFound": (1003, "Knowledge base model not found")})["content"]["application/json"]["examples"])
+    responses["503"]["content"]["application/json"]["examples"].update(_error_response("", {
+        "modelScope": (1008, "Knowledge base model configuration is outside supported scope")})["content"]["application/json"]["examples"])
     responses["500"]["description"] = "损坏存储、更新/真实读回/聚合/安全投影/提交失败或未预期异常；不输出内部细节。"
     return operation
 
@@ -699,7 +780,8 @@ def _add_error_metadata(operations: dict[tuple[str, str], dict[str, Any]]) -> No
                     "longName": (1000, "Knowledge base name exceeds 255 characters"),
                     "longDescription": (1000, "Knowledge base description exceeds 4000 characters"),
                     "unsupportedType": (1000, "Unsupported knowledge base type"),
-                    "unsupportedModels": (1000, "Models are not supported for empty knowledge bases"),
+                    "modelID": (1000, "Invalid knowledge base model ID"),
+                    "modelType": (1000, "Knowledge base model type does not match purpose"),
                     "bodyTooLarge": (1000, "Knowledge base request body exceeds 1 MiB"),
                     "capacity": (1000, "Knowledge base limit reached"),
                     "storageBinding": (1000, "storage backend is unavailable"),
@@ -744,6 +826,10 @@ def _add_error_metadata(operations: dict[tuple[str, str], dict[str, Any]]) -> No
                                       "Authentication unavailable; initialize an owned authentication database")}
         if knowledge:
             unavailable["unsupportedConfiguration"] = (1008, "Knowledge base configuration is outside supported scope")
+            if method == "post":
+                responses["404"] = _error_response("所选模型不可见，不透露存在性。", {
+                    "modelNotFound": (1003, "Knowledge base model not found")})
+                unavailable["modelScope"] = (1008, "Knowledge base model configuration is outside supported scope")
             if method == "get":
                 unavailable["listCapacity"] = (1008, "Knowledge base list exceeds supported capacity")
         responses["503"] = _error_response(
@@ -764,7 +850,7 @@ def build_openapi(application: FastAPI) -> dict[str, Any]:
         external_docs=application.openapi_external_docs,
     ))
     overview = (
-        "当前提供账户与认证、当前空间的空文档知识库创建与列表、独立详情与名称描述基础编辑，以及 HTTP 存活检查。"
+        "当前提供账户与认证、当前空间的空文档知识库创建与列表、独立详情与名称描述及模型配置关联编辑，以及 HTTP 存活检查。active 不表示检测成功，不外呼。"
         "不提供文档上传、模型调用、检索、空间切换或依赖就绪检查；兼容配置与能力标记不代表引擎已就绪。\n\n"
         "所有示例均为固定虚构数据；示例令牌不可用，秘密字段为空。Authorize 只输入令牌，不手写 Bearer 前缀。"
         "认证和知识库成功及失败均有 Cache-Control: no-store，认证 429 另有 Retry-After: 60。"

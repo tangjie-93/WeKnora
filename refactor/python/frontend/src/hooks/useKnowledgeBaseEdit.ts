@@ -2,7 +2,7 @@ import { computed, nextTick, onScopeDispose, readonly, ref, toRaw, watch } from 
 import { useQueryClient } from '@tanstack/vue-query';
 import type { Query } from '@tanstack/vue-query';
 import { ApiError } from '../api/client';
-import { isKnowledgeBasePatchNotDispatched, isKnowledgeBasePatchRejection, patchKnowledgeBase } from '../api/knowledge-bases';
+import { isKnowledgeBaseModelSelectionRejection, isKnowledgeBasePatchNotDispatched, isKnowledgeBasePatchRejection, patchKnowledgeBase } from '../api/knowledge-bases';
 import { beginKnowledgeBaseWrite, clearKnowledgeBaseWrite, getKnowledgeBaseWrite, markKnowledgeBaseWrite } from '../api/knowledge-base-write-state';
 import { useSessionStore } from '../stores/session';
 import { KNOWLEDGE_BASE_FORM_DESCRIPTION_LIMIT, KNOWLEDGE_BASE_FORM_NAME_LIMIT } from '../types/knowledge-bases';
@@ -20,12 +20,15 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
     const store = useSessionStore();
     const queryClient = useQueryClient();
     const isOpen = ref(false);
+    const isOpening = ref(false);
+    const openingGeneration = ref(0);
+    const modelOptionsScope = computed(() => `${ownerKey.value}:${openingGeneration.value}`);
     const isSubmitting = ref(false);
     const isVerifying = ref(false);
     const phase = ref<KnowledgeBaseEditPhase>('idle');
     const message = ref('');
-    const draft = ref<KnowledgeBaseEditDraft>({ name: '', description: '' });
-    const baseline = ref<KnowledgeBaseEditDraft>({ name: '', description: '' });
+    const draft = ref<KnowledgeBaseEditDraft>({ name: '', description: '', embedding_model_id: '', summary_model_id: '' });
+    const baseline = ref<KnowledgeBaseEditDraft>({ name: '', description: '', embedding_model_id: '', summary_model_id: '' });
     const baselineCreator = ref('');
     const blocked = ref(false);
     let disposed = false;
@@ -88,6 +91,8 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         const input: PatchKnowledgeBaseInput = {};
         if (draft.value.name !== baseline.value.name && normalizedName() !== baseline.value.name) input.name = normalizedName();
         if (draft.value.description !== baseline.value.description) input.description = draft.value.description;
+        if (draft.value.embedding_model_id !== baseline.value.embedding_model_id) input.embedding_model_id = draft.value.embedding_model_id;
+        if (draft.value.summary_model_id !== baseline.value.summary_model_id) input.summary_model_id = draft.value.summary_model_id;
         return input;
     }
     /** 注册记录和本地锁共同决定是否可保存，未知或已提交未读不能重发。@returns 是否允许新写。 */
@@ -150,11 +155,13 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
     }
     /** 丢弃旧草稿并提升代际；关闭不代表服务端回滚，也不会释放已派发写的资源标记。 */
     function close(): void {
+        openingGeneration.value += 1;
+        isOpening.value = false;
         abandonAttempt();
         draftGeneration += 1;
         isOpen.value = false;
-        draft.value = { name: '', description: '' };
-        baseline.value = { name: '', description: '' };
+        draft.value = { name: '', description: '', embedding_model_id: '', summary_model_id: '' };
+        baseline.value = { name: '', description: '', embedding_model_id: '', summary_model_id: '' };
         baselineCreator.value = '';
         phase.value = 'idle';
         message.value = '';
@@ -225,22 +232,50 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         message.value = state === 'committed-unread' ? '已保存，详情读取失败；只能重试读取，不要再次保存。'
             : state === 'pending' ? '此知识库已有保存请求在处理，请等待结果；关闭不会撤销写入。' : UNKNOWN_MESSAGE;
     }
-    /** 打开时仅从真实详情建立两字段基线；有未知标记必须重新 GET，绝不用旧缓存解除。@returns 打开或无副作用返回，核对失败保留标记与草稿。 */
+    /** 打开意图先真实 GET，只有新缓存引用和完整归属一致才建立四字段基线；失败可明确重试，绝不使用旧列表基线。@returns 成功打开，失败仅反馈且保留资源未知标记。 */
     async function open(): Promise<void> {
-        if (isOpen.value || !canEdit.value) return;
-        const detail = currentDetail();
-        if (!detail) return;
-        draftGeneration += 1;
-        baselineCreator.value = detail.creator_id;
-        baseline.value = { name: detail.name, description: detail.description };
-        draft.value = { ...baseline.value };
-        isOpen.value = true;
-        phase.value = 'editing';
-        message.value = blocked.value ? '请先恢复会话或权限并重新读取，不能直接重提。' : '';
-        const marker = getKnowledgeBaseWrite(ownerKey.value);
-        if (marker) {
-            showMarker(marker.state);
-            if (marker.operation !== 'delete' && marker.state !== 'pending') await verify();
+        if (isOpen.value || isOpening.value || !canEdit.value || options.isDetailRetrying.value) return;
+        const owner = ownerKey.value;
+        const version = ++openingGeneration.value;
+        const key: KnowledgeBaseDetailQueryKey = ['knowledge-bases', 'detail', store.epoch,
+            options.account.value!.user.id, options.account.value!.tenant.id, options.resourceID.value];
+        const previous = toRaw(queryClient.getQueryData<KnowledgeBaseDetailResult>(key));
+        isOpening.value = true;
+        /** 打开前不依赖草稿权限；切身份、关闭或新意图均永久失效。@returns 是否仍属本次打开。 */
+        const ownsOpen = (): boolean => !disposed && identityReady.value && ownerKey.value === owner
+            && version === openingGeneration.value;
+        try {
+            await options.retryDetail();
+            if (!ownsOpen()) return;
+            await nextTick();
+            if (!ownsOpen()) return;
+            const state = queryClient.getQueryState<KnowledgeBaseDetailResult>(key);
+            const result = toRaw(state?.data);
+            const detail = currentDetail();
+            if (!state || state.status !== 'success' || state.fetchStatus !== 'idle' || !result || result === previous
+                || !detail || toRaw(detail) !== toRaw(result.data) || !canEdit.value
+                || result.owner.epoch !== store.epoch || result.owner.userID !== options.account.value?.user.id
+                || result.owner.tenantID !== options.account.value?.tenant.id || result.owner.resourceID !== options.resourceID.value) {
+                message.value = '最新详情读取未完成，尚未建立草稿，请重试打开。';
+                return;
+            }
+            draftGeneration += 1;
+            baselineCreator.value = detail.creator_id;
+            baseline.value = { name: detail.name, description: detail.description,
+                embedding_model_id: detail.embedding_model_id, summary_model_id: detail.summary_model_id };
+            draft.value = { ...baseline.value };
+            isOpen.value = true;
+            phase.value = 'editing';
+            message.value = blocked.value ? '请先恢复会话或权限并重新读取，不能直接重提。' : '';
+            const marker = getKnowledgeBaseWrite(ownerKey.value);
+            if (marker) {
+                showMarker(marker.state);
+                if (marker.operation !== 'delete' && marker.state !== 'pending') await verify();
+            }
+        } catch {
+            if (ownsOpen()) message.value = '最新详情读取失败，尚未建立草稿，请重试打开。';
+        } finally {
+            if (ownsOpen()) isOpening.value = false;
         }
     }
     /** 真实重读已确认提交；失败保留 committed-unread，成功关闭本草稿并展示服务端当前值。@param attempt 已提交尝试。@param input 本次实际补丁，仅比较提交字段。@returns 不反转保存成功。 */
@@ -254,7 +289,9 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         if (!ownsMarker(attempt)) return;
         if (!result) { showMarker('committed-unread'); return; }
         const matches = !input || (input.name === undefined || input.name === result.data.name)
-            && (input.description === undefined || input.description === result.data.description);
+            && (input.description === undefined || input.description === result.data.description)
+            && (input.embedding_model_id === undefined || input.embedding_model_id === result.data.embedding_model_id)
+            && (input.summary_model_id === undefined || input.summary_model_id === result.data.summary_model_id);
         if (!clearKnowledgeBaseWrite(attempt.ownerKey, attempt.registryToken!)) return;
         close();
         phase.value = 'verified';
@@ -305,7 +342,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
             } else if (isKnowledgeBasePatchRejection(error, attempt.token)) {
                 clearKnowledgeBaseWrite(attempt.ownerKey, attempt.token);
                 phase.value = 'rejected';
-                blocked.value = [401, 403, 404].includes(error.status);
+                blocked.value = [401, 403, 404].includes(error.status) && !isKnowledgeBaseModelSelectionRejection(error, attempt.token);
                 message.value = error.message;
             } else {
                 markKnowledgeBaseWrite(attempt.ownerKey, attempt.token, 'uncertain');
@@ -370,7 +407,8 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         if (!state || state.status !== 'success' || state.fetchStatus !== 'idle' || result !== proof.result
             || options.detailStatus.value !== 'success' || toRaw(options.detail.value) !== toRaw(result.data)) return;
         if (!clearKnowledgeBaseWrite(ownerKey.value, proof.registryToken)) return;
-        baseline.value = { name: result.data.name, description: result.data.description };
+        baseline.value = { name: result.data.name, description: result.data.description,
+            embedding_model_id: result.data.embedding_model_id, summary_model_id: result.data.summary_model_id };
         baselineCreator.value = result.data.creator_id;
         verification = undefined;
         verificationToken = undefined;
@@ -386,7 +424,8 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         isOpen.value = false;
     });
     return { isOpen: readonly(isOpen), canEdit, isSubmitting: readonly(isSubmitting), isVerifying: readonly(isVerifying),
-        canSubmit, phase: readonly(phase), message: readonly(message), draft, nameError, descriptionError,
+        canSubmit, phase: readonly(phase), message: readonly(message), draft, baseline: readonly(baseline),
+        isOpening: readonly(isOpening), modelOptionsScope, nameError, descriptionError,
         nameLength, descriptionLength,
         open, close, submit, verify, acknowledgeVerification };
 }
