@@ -15,16 +15,6 @@
             </dl>
         </el-card>
         <el-card shadow="never">
-            <template #header><h3>文档与处理统计</h3></template>
-            <dl class="knowledge-detail-content__metadata">
-                <div><dt>文档数</dt><dd>{{ detail.knowledge_count }}</dd></div>
-                <div><dt>分块数</dt><dd>{{ detail.chunk_count }}</dd></div>
-                <div><dt>处理中</dt><dd>{{ detail.processing_count }}</dd></div>
-            </dl>
-            <el-empty v-if="detail.knowledge_count === 0" description="当前没有文档" :image-size="72" />
-            <p v-else class="knowledge-detail-content__notice">当前有 {{ detail.knowledge_count }} 个文档，内容查看与操作尚未开放。</p>
-        </el-card>
-        <el-card shadow="never">
             <template #header><h3>模型与索引配置</h3></template>
             <div class="knowledge-detail-content__tags"><el-tag type="info" effect="plain">模型配置未检测连接</el-tag><el-tag type="info" effect="plain">向量引擎不可用</el-tag></div>
             <dl class="knowledge-detail-content__metadata">
@@ -33,7 +23,7 @@
                 <div><dt>向量索引配置</dt><dd>{{ detail.indexing_strategy.vector_enabled ? '开启' : '关闭' }}</dd></div>
                 <div><dt>关键词索引配置</dt><dd>{{ detail.indexing_strategy.keyword_enabled ? '开启' : '关闭' }}</dd></div>
             </dl>
-            <p class="knowledge-detail-content__notice">索引开关仅表示保存的配置，不代表模型或引擎已就绪。模型关联可在知识库列表编辑；本页只读，上传、索引和问答尚未开放。</p>
+            <p class="knowledge-detail-content__notice">索引开关仅表示保存的配置，不代表模型或引擎已就绪。模型关联可在知识库列表编辑；文本原件上传不会启动解析，索引和问答尚未开放。</p>
         </el-card>
     </div>
 </template>

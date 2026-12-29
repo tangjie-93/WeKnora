@@ -1,5 +1,6 @@
 import type { ApiFailureKind, KnowledgeBasePatchFailureEvidence, KnowledgeBasePatchFailureRecord,
     KnowledgeBasePatchRequestPolicy, RefreshFlight, RequestOptions, SessionAccess, SessionSnapshot } from '../types/auth';
+import type { KnowledgeDocumentRequest } from '../types/knowledge';
 
 let sessionAccess: SessionAccess | undefined;
 let refreshFlight: RefreshFlight | undefined;
@@ -230,6 +231,107 @@ export async function requestJson(path: string, options: RequestOptions = {}, ex
         return result;
     } finally { signals.forEach(signal => signal.removeEventListener('abort', abort)); }
 }
+const DOCUMENT_PATH_ID = '[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}';
+const DOCUMENT_LIST_PATH = new RegExp(`^/api/v1/knowledge-bases/${DOCUMENT_PATH_ID}/knowledge\\?page=[0-9]+&page_size=[0-9]+$`);
+const DOCUMENT_UPLOAD_PATH = new RegExp(`^/api/v1/knowledge-bases/${DOCUMENT_PATH_ID}/knowledge/file$`);
+const DOCUMENT_DOWNLOAD_PATH = new RegExp(`^/api/v1/knowledge/${DOCUMENT_PATH_ID}/download$`);
+
+/** 专用同源传输，写请求仅派发一次；读请求仅在可信 401 后按原会话刷新一次。@param path 固定业务路径。@param options 请求和取消信息。@param consume 在有界读取中解析真实响应。@returns 当前会话下解析的结果；失败取消主体并清理计时与监听。 */
+export async function requestKnowledgeDocument<T>(path: string, options: KnowledgeDocumentRequest,
+    consume: (response: Response, signal: AbortSignal) => Promise<T>): Promise<T> {
+    const origin = globalThis.location?.origin;
+    if (!origin || !/^https?:$/.test(new URL(origin).protocol) || !Number.isSafeInteger(options.tenantId)
+        || options.tenantId < 1 || !(options.method === 'POST' ? DOCUMENT_UPLOAD_PATH.test(path)
+            && options.body instanceof FormData && typeof options.policy?.requestToken === 'symbol'
+            && typeof options.policy.onDispatch === 'function'
+            : options.method === 'GET' && (DOCUMENT_LIST_PATH.test(path) || DOCUMENT_DOWNLOAD_PATH.test(path)))) {
+        throw new ApiError('文档请求不符合约定。', 0, 0, 'contract');
+    }
+    const expected = new URL(path, origin);
+    if (expected.origin !== origin || expected.pathname + expected.search !== path) {
+        throw new ApiError('无法确认文档请求来源。', 0, 0, 'contract');
+    }
+    const initial = sessionAccess?.snapshot();
+    if (!initial) throw new ApiError('请先登录。', 401, 1001);
+    const controller = new AbortController();
+    const signals = [options.signal, initial.signal];
+    let timedOut = false;
+    /** 同步终止本次网络流。 */
+    const abort = (): void => controller.abort();
+    /** 完整读取前保持相同会话及有效取消域。@returns 当前快照；失效时抛出安全错误。 */
+    function check(): SessionSnapshot {
+        const current = sessionAccess?.snapshot();
+        if (controller.signal.aborted || current?.epoch !== initial?.epoch || !current) {
+            throw new ApiError(timedOut ? '文档请求超时。' : '文档请求已取消。', 0, 0, timedOut ? 'timeout' : 'cancelled');
+        }
+        return current;
+    }
+    /** 仅向已校验地址发送；来源失配时关闭流。@returns 当前浏览器网络响应。 */
+    async function send(): Promise<Response> {
+        const current = check();
+        const headers = { Accept: 'application/json, application/octet-stream',
+            Authorization: `Bearer ${current.accessToken}`, 'X-Tenant-ID': String(options.tenantId) };
+        if (options.policy && options.policy.onDispatch() !== true) {
+            throw new ApiError('上传尝试已失效。', 0, 0, 'cancelled');
+        }
+        const response = await fetch(expected.href, { method: options.method, body: options.body, headers,
+            credentials: 'omit', cache: 'no-store', redirect: 'error', signal: controller.signal });
+        try {
+            check();
+            if (response.type !== 'basic' || response.redirected || response.url !== expected.href) {
+                throw new ApiError('文档响应来源不符合约定。', 0, 0, 'contract');
+            }
+            return response;
+        } catch (error) {
+            void response.body?.cancel().catch(() => undefined);
+            throw error;
+        }
+    }
+    for (const signal of signals) {
+        signal.addEventListener('abort', abort, { once: true });
+        if (signal.aborted) abort();
+    }
+    const timer = setTimeout(() => { timedOut = true; abort(); }, REQUEST_TIMEOUT_MS);
+    let response: Response | undefined;
+    try {
+        response = await send();
+        check();
+        if (options.method === 'GET' && response.status === 401) {
+            try {
+                await consume(response, controller.signal);
+                throw new ApiError('认证响应不符合约定。', 0, 0, 'contract');
+            } catch (error) {
+                check();
+                if (!(error instanceof ApiError) || error.kind !== 'http' || error.status !== 401) throw error;
+            }
+            await refreshSingleFlight(initial);
+            check();
+            response = await send();
+            check();
+            try {
+                const result = await consume(response, controller.signal);
+                check();
+                return result;
+            } catch (error) {
+                check();
+                if (error instanceof ApiError && error.kind === 'http' && error.status === 401) sessionAccess?.expire(initial.epoch);
+                throw error;
+            }
+        }
+        const result = await consume(response, controller.signal);
+        check();
+        return result;
+    } catch (error) {
+        if (controller.signal.aborted) check();
+        if (error instanceof ApiError) throw error;
+        throw new ApiError('无法完成文档请求。', 0, 0, 'network');
+    } finally {
+        clearTimeout(timer);
+        for (const signal of signals) signal.removeEventListener('abort', abort);
+        if (response?.body && !response.bodyUsed) void response.body.cancel().catch(() => undefined);
+    }
+}
+
 /** 验证对象形状供API解包使用。@param value 未可信值。@returns 是否普通JSON对象。 */
 export function isRecord(value: unknown): value is Record<string, unknown> {
     return !!value && typeof value === 'object' && !Array.isArray(value);

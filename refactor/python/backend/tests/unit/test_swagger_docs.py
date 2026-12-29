@@ -93,7 +93,7 @@ def test_docs_and_registered_operations_never_access_database_or_secrets(tmp_pat
     monkeypatch.setattr("jwt.encode", forbidden)
     monkeypatch.setattr("app.main.load_secret", forbidden)
     for service in (application.state.auth_service, application.state.knowledge_base_service,
-                    application.state.model_service):
+                    application.state.model_service, application.state.knowledge_service):
         for name in dir(type(service)):
             if not name.startswith("_") and callable(getattr(service, name)):
                 monkeypatch.setattr(service, name, forbidden)
@@ -110,6 +110,9 @@ def test_docs_and_registered_operations_never_access_database_or_secrets(tmp_pat
         ("/api/v1/auth/logout", "post"), ("/api/v1/knowledge-bases", "get"),
         ("/api/v1/knowledge-bases/create", "post"), ("/api/v1/knowledge-bases/{id}", "get"),
         ("/api/v1/knowledge-bases/{id}", "patch"), ("/api/v1/knowledge-bases/{id}", "delete"),
+        ("/api/v1/knowledge-bases/{id}/knowledge/file", "post"),
+        ("/api/v1/knowledge-bases/{id}/knowledge", "get"),
+        ("/api/v1/knowledge/{id}/download", "get"),
         ("/api/v1/models", "get"),
         ("/api/v1/models/save", "post"), ("/api/v1/models", "post"),
         ("/api/v1/models/providers", "get"), ("/api/v1/models/providers/{provider}", "get"),

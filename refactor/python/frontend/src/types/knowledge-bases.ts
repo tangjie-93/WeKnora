@@ -218,8 +218,13 @@ export interface KnowledgeBaseEditOwnership {
     draftGeneration: number;
 }
 export type KnowledgeBaseWriteStatus = 'pending' | 'uncertain' | 'committed-unread' | 'deleted';
-export type KnowledgeBaseWriteOperation = 'patch' | 'delete';
-export interface KnowledgeBaseWriteRecord { token: symbol; state: KnowledgeBaseWriteStatus; operation: KnowledgeBaseWriteOperation }
+export type KnowledgeBaseWriteOperation = 'patch' | 'delete' | 'upload';
+export interface KnowledgeBaseWriteRecord {
+    token: symbol;
+    state: KnowledgeBaseWriteStatus;
+    operation: KnowledgeBaseWriteOperation;
+    readback?: import('./knowledge').KnowledgeUploadReadback;
+}
 export interface KnowledgeBaseEditAttempt {
     owner: KnowledgeBaseEditOwnership;
     token: symbol;

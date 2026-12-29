@@ -8,6 +8,12 @@ run_mode: auto
 
 # `Python` 后端变更记录
 
+## 知识库文本原件（`2026-12-12`，切片有条件接受）
+
+- 新增上传 `POST /api/v1/knowledge-bases/{id}/knowledge/file`、列表 `GET /api/v1/knowledge-bases/{id}/knowledge` 和原件下载 `GET /api/v1/knowledge/{id}/download`；三项均同步到实际发布的 `OpenAPI`。
+- 上传限单份 `UTF-8` 的 `.md`／`.txt`，最多 `1 MiB`。权限在接收正文前和提交前两次检查；在写事务内检查重复和配额，使用私有目录保存原件。提交结果不明且无回滚证据时保留原件。未改迁移、严格空库删除或模型行为，不启动解析任务。
+- 独立后端全量 `959 passed`，包含旧路由断言更新及回归，`Ruff` 检查通过；详见[接口文档](../../artifacts/weknora-knowledge-file-upload/03-code/api-docs.md)和[测试报告](../../artifacts/weknora-knowledge-file-upload/04-e2e/test-report.md)。本文未重跑测试或提交、推送。
+
 ## 知识库模型关联（`2026-12-07`，切片有条件接受）
 
 - 创建及四字段 `PATCH` 支持实际模型标识，省略保留、空串清空、`null` 拒绝；同连接写事务内重新授权主体和显式非空关联，验证用途、配置状态及支持范围，失败回滚。读取以至多 `200` 个唯一关联、每批 `100` 安全富化，不逐卡查询，不投影秘密或地址。

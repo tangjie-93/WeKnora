@@ -38,7 +38,8 @@ export function useKnowledgeBaseDelete(options: UseKnowledgeBaseDeleteOptions): 
     const message = computed(() => feedback.value || (marker.value?.operation === 'delete'
         ? ['committed-unread', 'deleted'].includes(marker.value.state) ? COMMITTED
             : marker.value.state === 'pending' ? '此资源已有删除请求在处理；关闭不会撤销请求。' : UNKNOWN
-        : marker.value ? '此资源已有编辑写入待核对，不能删除。' : ''));
+        : marker.value?.operation === 'upload' ? '上传仍待核对，不能删除。'
+            : marker.value ? '此资源已有编辑写入待核对，不能删除。' : ''));
     const canSubmit = computed(() => allowed.value && !isBusy.value && !locked.value
         && options.detailStatus.value === 'success' && options.detail.value?.id === selection.resourceID
         && options.detail.value.tenant_id === selection.tenantID);
@@ -161,12 +162,14 @@ export function useKnowledgeBaseDelete(options: UseKnowledgeBaseDeleteOptions): 
                 if (!ownsAttempt(attempt)) return;
                 await options.refreshList(selection);
                 if (!ownsAttempt(attempt)) return;
-                if (record) feedback.value = record.operation === 'delete' ? UNKNOWN : '编辑写入仍待核对，删除未解锁。';
+                if (record) feedback.value = record.operation === 'delete' ? UNKNOWN
+                    : record.operation === 'upload' ? '上传仍待核对，不能删除。' : '编辑写入仍待核对，删除未解锁。';
             }
         } catch {
             if (ownsAttempt(attempt)) feedback.value = marker.value?.operation === 'delete'
                 && ['committed-unread', 'deleted'].includes(marker.value.state) ? COMMITTED
-                    : marker.value ? `${UNKNOWN} 本次读取尚未确认。` : '详情尚未读取，请重试读取。';
+                    : marker.value?.operation === 'upload' ? '上传仍待核对，不能删除。'
+                        : marker.value ? `${UNKNOWN} 本次读取尚未确认。` : '详情尚未读取，请重试读取。';
         } finally {
             if (ownsAttempt(attempt)) { active = undefined; isBusy.value = false; }
         }

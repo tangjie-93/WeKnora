@@ -12,7 +12,7 @@ const directory = await mkdtemp(join(tmpdir(), 'weknora-delete-unit-'));
 const names = ['types/knowledge-bases','api/client','api/auth','api/model-write-state','api/knowledge-base-write-state',
     'api/knowledge-bases','stores/session','hooks/useSession','hooks/useKnowledgeBaseDetail',
     'hooks/useKnowledgeBaseEdit','hooks/useKnowledgeBases','hooks/useKnowledgeBaseDelete',
-    'api/models','hooks/useKnowledgeBaseModelOptions'];
+    'api/models','hooks/useKnowledgeBaseModelOptions','types/knowledge','api/knowledge','hooks/useKnowledgeDocuments'];
 for (const name of names) {
     const source = await readFile(new URL(`../src/${name}.ts`, import.meta.url), 'utf8');
     let output = ts.transpileModule(source, { compilerOptions: {
@@ -27,9 +27,11 @@ for (const name of names) {
 const load = name => import(pathToFileURL(join(directory,name.replaceAll('/','-')+'.mjs')));
 export const client = await load('api/client'), api = await load('api/knowledge-bases');
 export const registry = await load('api/knowledge-base-write-state');
+export const documentsApi = await load('api/knowledge');
+export const {useKnowledgeDocuments} = await load('hooks/useKnowledgeDocuments');
 const {useSessionStore} = await load('stores/session');
 const session = await load('hooks/useSession');
-const {useKnowledgeBaseDetail} = await load('hooks/useKnowledgeBaseDetail');
+export const {useKnowledgeBaseDetail} = await load('hooks/useKnowledgeBaseDetail');
 const {useKnowledgeBases} = await load('hooks/useKnowledgeBases');
 const {useKnowledgeBaseEdit} = await load('hooks/useKnowledgeBaseEdit');
 const {useKnowledgeBaseDelete} = await load('hooks/useKnowledgeBaseDelete');

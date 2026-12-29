@@ -8,6 +8,12 @@ run_mode: auto
 
 # `WeKnora` 开发变更总览
 
+## 首份文本上传范围接受（`2026-12-12`）
+
+- 知识库详情支持上传单份 `.md`／`.txt`、真实文档列表及受保护的原件下载；重启后保持字节一致。仅保存原件和文档记录，不入队、不解析、不改迁移或严格空库删除守卫。
+- 后端全量 `959 passed`、前端相关 `388 passed`、真实 `Chromium` 检查 `5` 组通过；`Ruff`、类型和隔离构建通过。用户仅接受本切片，独立范围审核通过，`TASK-04` 已有条件交接。前端原始全量 `548 passed / 4 failed`，隔离 `HEAD` 为 `87 passed / 4 failed`，四项历史模型失败不关闭。
+- 详见[操作与原理](../../artifacts/weknora-knowledge-file-upload/learning-guide.md)、[正式测试报告](../../artifacts/weknora-knowledge-file-upload/04-e2e/test-report.md)及[接口文档](../../artifacts/weknora-knowledge-file-upload/03-code/api-docs.md)。本文同步已取得的证据，并非重跑；本需求收尾后暂停，未提交、推送或开始解析。
+
 ## 知识库模型关联范围接受（`2026-12-07`）
 
 - 创建与列表编辑支持独立 `Embedding/KnowledgeQA` 关联、替换和显式清空；列表、只读详情及恢复区展示安全三态。服务在同一授权事务内重新验证关联，原数据库结构和严格空库删除守卫不变，无真实模型调用。

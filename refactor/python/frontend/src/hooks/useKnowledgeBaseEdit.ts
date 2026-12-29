@@ -121,6 +121,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
     /** 核对跨实例资源锁，读取或响应不能清除新令牌记录。@param attempt 原尝试。@returns 记录是否仍归本尝试。 */
     function ownsMarker(attempt: KnowledgeBaseEditAttempt): boolean {
         return ownsAttempt(attempt) && attempt.registryToken !== undefined
+            && getKnowledgeBaseWrite(attempt.ownerKey)?.operation === 'patch'
             && getKnowledgeBaseWrite(attempt.ownerKey)?.token === attempt.registryToken;
     }
     /** 构造当前精确详情键，排除任何列表和其他资源。@param owner 捕获的归属。@returns 详情查询键。 */
@@ -223,9 +224,11 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
     }
     /** 按资源标记展示安全反馈；pending 属于其他仍在执行实例，不可解除。@param state 注册状态。 */
     function showMarker(state: string): void {
-        if (getKnowledgeBaseWrite(ownerKey.value)?.operation === 'delete') {
+        const operation = getKnowledgeBaseWrite(ownerKey.value)?.operation;
+        if (operation === 'delete' || operation === 'upload') {
             phase.value = 'uncertain';
-            message.value = '此资源已有删除请求，只能查看；编辑核对或确认不能解除删除保护。';
+            message.value = operation === 'upload' ? '上传仍待核对，不能编辑。'
+                : '此资源已有删除请求，只能查看；编辑核对或确认不能解除删除保护。';
             return;
         }
         phase.value = state === 'committed-unread' ? 'saved-unread' : 'uncertain';
@@ -270,7 +273,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
             const marker = getKnowledgeBaseWrite(ownerKey.value);
             if (marker) {
                 showMarker(marker.state);
-                if (marker.operation !== 'delete' && marker.state !== 'pending') await verify();
+                if (marker.operation === 'patch' && marker.state !== 'pending') await verify();
             }
         } catch {
             if (ownsOpen()) message.value = '最新详情读取失败，尚未建立草稿，请重试打开。';
@@ -364,7 +367,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         if (!isOpen.value || !canEdit.value || activeAttempt || isSubmitting.value || isVerifying.value) return;
         const marker = getKnowledgeBaseWrite(ownerKey.value);
         if (!marker) return;
-        if (marker.operation === 'delete') { showMarker(marker.state); return; }
+        if (marker.operation !== 'patch') { showMarker(marker.state); return; }
         if (marker.state === 'pending') { showMarker(marker.state); return; }
         const attempt = startAttempt(marker.token);
         if (!attempt) return;
@@ -399,7 +402,7 @@ export function useKnowledgeBaseEdit(options: UseKnowledgeBaseEditOptions): UseK
         const proof = verification;
         if (!proof || proof.attemptToken !== verificationToken || activeAttempt || isVerifying.value
             || isSubmitting.value || !owns(proof.owner) || options.isDetailRetrying.value
-            || getKnowledgeBaseWrite(ownerKey.value)?.operation === 'delete'
+            || getKnowledgeBaseWrite(ownerKey.value)?.operation !== 'patch'
             || getKnowledgeBaseWrite(ownerKey.value)?.token !== proof.registryToken
             || getKnowledgeBaseWrite(ownerKey.value)?.state !== 'uncertain') return;
         const state = queryClient.getQueryState<KnowledgeBaseDetailResult>(detailKey(proof.owner));
